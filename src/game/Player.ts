@@ -1,5 +1,22 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MAX_SAP_CHARGES, type InputState, type MovementStance } from './types';
+
+function colorizeGeo(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const nonIndexed = geo.index ? geo.toNonIndexed() : geo.clone();
+  const count = nonIndexed.attributes.position.count;
+  const col = new THREE.Color(hex);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+  nonIndexed.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  nonIndexed.deleteAttribute('uv');
+  return nonIndexed;
+}
 
 export class Player {
   public readonly group = new THREE.Group();
@@ -8,8 +25,9 @@ export class Player {
   public sapCharges = MAX_SAP_CHARGES;
   public speed = 0;
 
-  // Articulated rig nodes (placeholder for Fase 2 Blender GLB armature)
+  // Articulated procedural rig (auto-swapped if Blender child.glb is loaded)
   private bodyPivot = new THREE.Group();
+  private proceduralRoot = new THREE.Group();
   private headGroup = new THREE.Group();
   private leftLeg = new THREE.Group();
   private rightLeg = new THREE.Group();
@@ -20,6 +38,12 @@ export class Player {
   private sapThreadMesh!: THREE.Mesh;
   private sapTipMat!: THREE.MeshPhysicalMaterial;
   private noiseRingMesh!: THREE.Mesh;
+
+  // Optional Fase 2 Blender GLB AnimationMixer
+  private glbMixer: THREE.AnimationMixer | null = null;
+  private glbActions: Record<string, THREE.AnimationAction> = {};
+  private activeGlbAction: string | null = null;
+  private glbStickTip: THREE.Object3D | null = null;
 
   private walkPhase = 0;
   private facingAngle = Math.PI;
@@ -35,124 +59,133 @@ export class Player {
 
   constructor() {
     this.position.set(0, 0, 5.5);
+    this.group.add(this.bodyPivot);
+    this.bodyPivot.add(this.proceduralRoot);
     this.buildCharacterMesh();
     this.updateSapVisuals();
   }
 
+  /**
+   * Fase 2 hook: replaces procedural body with an exported Blender 4.x SkinnedMesh GLB
+   * while preserving all gameplay physics, sap dipping, and swing hit windows.
+   */
+  public attachGLBModel(gltf: GLTF): void {
+    const model = gltf.scene;
+    model.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+      if (obj.name.toLowerCase().includes('sticktip')) {
+        this.glbStickTip = obj;
+      }
+    });
+
+    this.proceduralRoot.visible = false;
+    this.bodyPivot.add(model);
+
+    if (gltf.animations.length > 0) {
+      this.glbMixer = new THREE.AnimationMixer(model);
+      for (const clip of gltf.animations) {
+        this.glbActions[clip.name.toLowerCase()] = this.glbMixer.clipAction(clip);
+      }
+    }
+  }
+
+  private playGlbClip(name: string): void {
+    if (!this.glbMixer) return;
+    const key = name.toLowerCase();
+    if (this.activeGlbAction === key || !this.glbActions[key]) return;
+    const next = this.glbActions[key];
+    const prev = this.activeGlbAction ? this.glbActions[this.activeGlbAction] : null;
+    next.reset().fadeIn(0.18).play();
+    prev?.fadeOut(0.18);
+    this.activeGlbAction = key;
+  }
+
   private buildCharacterMesh(): void {
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6a87c, roughness: 0.65 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0x0f8b8d, roughness: 0.72 }); // Teal t-shirt (Concept Art!)
-    const shortsMat = new THREE.MeshStandardMaterial({ color: 0x4b3f35, roughness: 0.85 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.68 }); // Red cap (Concept Art!)
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x231a16, roughness: 0.9 });
-    const sandalMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.7 });
+    const sharedBodyMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.72,
+    });
 
-    this.group.add(this.bodyPivot);
-
-    // Legs
-    const legGeo = new THREE.CapsuleGeometry(0.11, 0.36, 4, 8);
-    const sandalGeo = new THREE.BoxGeometry(0.18, 0.06, 0.32);
+    // 1. Merged Leg + Sandal geometry (1 draw call per leg instead of 2)
+    const makeLegMesh = (): THREE.Mesh => {
+      const leg = colorizeGeo(new THREE.CapsuleGeometry(0.11, 0.36, 4, 8).translate(0, -0.22, 0), 0xe6a87c);
+      const sandal = colorizeGeo(new THREE.BoxGeometry(0.18, 0.06, 0.32).translate(0, -0.47, 0.04), 0x38bdf8);
+      const merged = mergeGeometries([leg, sandal]);
+      const mesh = new THREE.Mesh(merged, sharedBodyMat);
+      mesh.castShadow = true;
+      return mesh;
+    };
 
     this.leftLeg.position.set(-0.16, 0.52, 0);
-    const lLegMesh = new THREE.Mesh(legGeo, skinMat);
-    lLegMesh.position.y = -0.22;
-    lLegMesh.castShadow = true;
-    const lSandal = new THREE.Mesh(sandalGeo, sandalMat);
-    lSandal.position.set(0, -0.47, 0.04);
-    this.leftLeg.add(lLegMesh, lSandal);
-
+    this.leftLeg.add(makeLegMesh());
     this.rightLeg.position.set(0.16, 0.52, 0);
-    const rLegMesh = new THREE.Mesh(legGeo, skinMat);
-    rLegMesh.position.y = -0.22;
-    rLegMesh.castShadow = true;
-    const rSandal = new THREE.Mesh(sandalGeo, sandalMat);
-    rSandal.position.set(0, -0.47, 0.04);
-    this.rightLeg.add(rLegMesh, rSandal);
+    this.rightLeg.add(makeLegMesh());
+    this.proceduralRoot.add(this.leftLeg, this.rightLeg);
 
-    this.bodyPivot.add(this.leftLeg, this.rightLeg);
+    // 2. Merged Shorts + Teal T-Shirt Torso (1 draw call instead of 2)
+    const shorts = colorizeGeo(new THREE.CylinderGeometry(0.27, 0.3, 0.32, 10).translate(0, 0.62, 0), 0x4b3f35);
+    const shirt = colorizeGeo(new THREE.CapsuleGeometry(0.26, 0.36, 6, 10).translate(0, 1.02, 0), 0x0f8b8d);
+    const torsoMesh = new THREE.Mesh(mergeGeometries([shorts, shirt]), sharedBodyMat);
+    torsoMesh.castShadow = true;
+    this.proceduralRoot.add(torsoMesh);
 
-    // Shorts & Torso
-    const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.3, 0.32, 10), shortsMat);
-    shorts.position.y = 0.62;
-    shorts.castShadow = true;
-    this.bodyPivot.add(shorts);
-
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.36, 6, 10), shirtMat);
-    torso.position.y = 1.02;
-    torso.castShadow = true;
-    this.bodyPivot.add(torso);
-
-    // Head + Red Cap
+    // 3. Merged Head + Hair + Eyes + Red Cap + Brim (1 draw call instead of 6!)
     this.headGroup.position.set(0, 1.48, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 14, 12), skinMat);
-    head.castShadow = true;
-    this.headGroup.add(head);
+    const headParts = [
+      colorizeGeo(new THREE.SphereGeometry(0.27, 12, 10), 0xe6a87c),
+      colorizeGeo(
+        new THREE.SphereGeometry(0.28, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55).translate(0, 0.03, 0),
+        0x231a16,
+      ),
+      colorizeGeo(new THREE.SphereGeometry(0.032, 6, 6).translate(-0.09, 0.02, 0.24), 0x1a120e),
+      colorizeGeo(new THREE.SphereGeometry(0.032, 6, 6).translate(0.09, 0.02, 0.24), 0x1a120e),
+      colorizeGeo(
+        new THREE.SphereGeometry(0.29, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5).translate(0, 0.06, 0),
+        0xd93829,
+      ),
+      colorizeGeo(
+        new THREE.CylinderGeometry(0.27, 0.3, 0.04, 12, 1, false, -0.9, 1.8)
+          .rotateX(0.12)
+          .translate(0, 0.08, 0.17),
+        0xd93829,
+      ),
+    ];
+    const headMesh = new THREE.Mesh(mergeGeometries(headParts), sharedBodyMat);
+    headMesh.castShadow = true;
+    this.headGroup.add(headMesh);
+    this.proceduralRoot.add(this.headGroup);
 
-    const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      hairMat,
-    );
-    hair.position.y = 0.03;
-    this.headGroup.add(hair);
-
-    // Eyes
-    const eyeGeo = new THREE.SphereGeometry(0.032, 6, 6);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1a120e });
-    const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-    leftEye.position.set(-0.09, 0.02, 0.24);
-    const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-    rightEye.position.set(0.09, 0.02, 0.24);
-    this.headGroup.add(leftEye, rightEye);
-
-    // Red Cap dome + brim
-    const capDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.29, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      capMat,
-    );
-    capDome.position.y = 0.06;
-    capDome.castShadow = true;
-    const capBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.3, 0.04, 12, 1, false, -0.9, 1.8), capMat);
-    capBrim.position.set(0, 0.08, 0.17);
-    capBrim.rotation.x = 0.12;
-    this.headGroup.add(capDome, capBrim);
-
-    this.bodyPivot.add(this.headGroup);
-
-    // Left Arm
-    const armGeo = new THREE.CapsuleGeometry(0.085, 0.34, 4, 8);
+    // 4. Arms
+    const armGeo = colorizeGeo(new THREE.CapsuleGeometry(0.085, 0.34, 4, 8).translate(0, -0.18, 0), 0xe6a87c);
     this.leftArm.position.set(-0.33, 1.2, 0);
-    const lArmMesh = new THREE.Mesh(armGeo, skinMat);
-    lArmMesh.position.y = -0.18;
-    lArmMesh.castShadow = true;
-    this.leftArm.add(lArmMesh);
-    this.bodyPivot.add(this.leftArm);
+    this.leftArm.add(new THREE.Mesh(armGeo, sharedBodyMat));
+    this.proceduralRoot.add(this.leftArm);
 
-    // Right Arm holding Bamboo Stick (Lidi Bambu) + Sticky Jackfruit Sap
     this.rightArm.position.set(0.33, 1.2, 0);
-    const rArmMesh = new THREE.Mesh(armGeo, skinMat);
-    rArmMesh.position.y = -0.18;
-    rArmMesh.castShadow = true;
-    this.rightArm.add(rArmMesh);
+    this.rightArm.add(new THREE.Mesh(armGeo, sharedBodyMat));
+    this.proceduralRoot.add(this.rightArm);
 
+    // 5. Bamboo Stick (Lidi Bambu) + Sticky Jackfruit Sap
     this.stickPivot.position.set(0, -0.35, 0.08);
     this.rightArm.add(this.stickPivot);
 
-    // Long slender bamboo stick (~2.2m reach)
     const stickLen = 2.25;
     const stickGeo = new THREE.CylinderGeometry(0.015, 0.028, stickLen, 6);
     stickGeo.rotateX(Math.PI / 2);
     const stickMat = new THREE.MeshStandardMaterial({ color: 0xc2a25d, roughness: 0.65 });
     const stickMesh = new THREE.Mesh(stickGeo, stickMat);
     stickMesh.position.z = stickLen * 0.5 - 0.15;
-    stickMesh.castShadow = true;
     this.stickPivot.add(stickMesh);
 
-    // Glowing Jackfruit Sap (MeshPhysicalMaterial: clearcoat 1.0, IOR 1.48 per GDD!)
+    // Glowing Jackfruit Sap (MeshPhysicalMaterial: clearcoat 1.0, IOR 1.48 + selective bloom glow!)
     this.sapTipMat = new THREE.MeshPhysicalMaterial({
       color: 0xf59e0b,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.45,
-      roughness: 0.08,
+      emissive: 0xffa822,
+      emissiveIntensity: 1.35,
+      roughness: 0.06,
       metalness: 0.0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.04,
@@ -164,7 +197,6 @@ export class Player {
     this.sapTipMesh.scale.set(0.85, 0.85, 1.45);
     this.stickPivot.add(this.sapTipMesh);
 
-    // Elastic sap thread stretched during dip animation
     this.sapThreadMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.012, 0.025, 0.45, 6),
       this.sapTipMat,
@@ -173,9 +205,7 @@ export class Player {
     this.sapThreadMesh.visible = false;
     this.stickPivot.add(this.sapThreadMesh);
 
-    this.bodyPivot.add(this.rightArm);
-
-    // Subtle ground noise/stealth indicator ring under child's feet
+    // Subtle ground stealth/noise ring
     const noiseGeo = new THREE.RingGeometry(0.45, 0.53, 32);
     noiseGeo.rotateX(-Math.PI / 2);
     const noiseMat = new THREE.MeshBasicMaterial({
@@ -227,7 +257,6 @@ export class Player {
 
   public getCatchRadius(): number {
     if (this.sapCharges <= 0) return 0;
-    // Fresher sap gives slightly wider sticky catch radius (exact GDD mechanic!)
     const freshness = this.sapCharges / MAX_SAP_CHARGES;
     return 0.95 + freshness * 0.45;
   }
@@ -236,11 +265,15 @@ export class Player {
     if (this.speed < 0.15) return 0.15;
     if (this.stance === 'crouch') return 0.28;
     if (this.stance === 'walk') return 0.72;
-    return 1.45; // Running startles dragonflies from much farther away!
+    return 1.45;
   }
 
   public getStickTipWorldPosition(out = this.tmpTipPos): THREE.Vector3 {
-    this.sapTipMesh.getWorldPosition(out);
+    if (this.glbStickTip) {
+      this.glbStickTip.getWorldPosition(out);
+    } else {
+      this.sapTipMesh.getWorldPosition(out);
+    }
     return out;
   }
 
@@ -256,15 +289,13 @@ export class Player {
       const s = 0.6 + ratio * 0.6;
       this.sapTipMesh.scale.set(0.85 * s, 0.85 * s, 1.35 * s);
       this.sapTipMat.color.setHex(0xf59e0b);
-      this.sapTipMat.emissive.setHex(0xd97706);
-      this.sapTipMat.emissiveIntensity = 0.25 + ratio * 0.55;
-      this.sapTipMat.roughness = 0.25 - ratio * 0.2;
+      this.sapTipMat.emissive.setHex(0xffa822);
+      // Fresh sap (>3 charges) gently crosses bloom threshold for Unreal-style amber glow!
+      this.sapTipMat.emissiveIntensity = 0.4 + ratio * 1.15;
+      this.sapTipMat.roughness = 0.24 - ratio * 0.18;
     }
   }
 
-  /**
-   * Returns true on the peak frame of the stick swing when catch collision should be tested.
-   */
   public update(
     dt: number,
     input: InputState,
@@ -272,11 +303,11 @@ export class Player {
     clampFn: (pos: THREE.Vector3) => void,
   ): { checkCatchHit: boolean; runningInGrass: boolean } {
     if (this.bushSnagCooldown > 0) this.bushSnagCooldown -= dt;
+    this.glbMixer?.update(dt);
 
     let checkCatchHit = false;
     let runningInGrass = false;
 
-    // 1. Handle Dip Sap animation (brief tactile moment at jackfruit tree)
     if (this.dipTimer > 0) {
       this.dipTimer = Math.max(0, this.dipTimer - dt);
       const t = 1 - this.dipTimer / this.dipDuration;
@@ -286,15 +317,14 @@ export class Player {
       this.bodyPivot.position.y = -0.14 * Math.sin(t * Math.PI);
       this.rightArm.rotation.x = -0.85 - Math.sin(t * Math.PI * 2) * 0.22;
       this.stickPivot.rotation.x = -0.15;
-      // Elastic sap thread stretches out as child pulls stick away from bark
       this.sapThreadMesh.visible = t > 0.25 && t < 0.88;
       this.sapThreadMesh.scale.y = 0.5 + Math.sin(t * Math.PI) * 1.4;
+      this.playGlbClip('dip');
       this.updateNoiseRing(dt);
       return { checkCatchHit: false, runningInGrass: false };
     }
     this.sapThreadMesh.visible = false;
 
-    // 2. Movement relative to camera yaw
     const hasMove = input.magnitude > 0.05;
     this.stance = hasMove ? input.stance : input.stance === 'crouch' ? 'crouch' : 'walk';
 
@@ -332,7 +362,6 @@ export class Player {
       Math.min(1, dt * 12),
     );
 
-    // 3. Procedural character animation (Idle / Tiptoe Crouch / Walk / Run)
     const crouchOffset = this.stance === 'crouch' ? -0.2 : 0;
     const forwardLean =
       this.stance === 'crouch' ? 0.28 : this.stance === 'run' ? 0.18 : 0.04;
@@ -345,25 +374,28 @@ export class Player {
       this.leftLeg.rotation.x = Math.sin(this.walkPhase) * stride;
       this.rightLeg.rotation.x = -Math.sin(this.walkPhase) * stride;
       this.leftArm.rotation.x = -Math.sin(this.walkPhase) * stride * 0.7;
-      this.bodyPivot.position.y = crouchOffset + Math.abs(Math.sin(this.walkPhase)) * (this.stance === 'crouch' ? 0.035 : 0.075);
+      this.bodyPivot.position.y =
+        crouchOffset +
+        Math.abs(Math.sin(this.walkPhase)) * (this.stance === 'crouch' ? 0.035 : 0.075);
+      this.playGlbClip(this.stance);
     } else {
       this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0, dt * 10);
       this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0, dt * 10);
       this.leftArm.rotation.x = THREE.MathUtils.lerp(this.leftArm.rotation.x, 0, dt * 10);
       this.bodyPivot.position.y = THREE.MathUtils.lerp(this.bodyPivot.position.y, crouchOffset, dt * 10);
+      this.playGlbClip('idle');
     }
 
     this.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.bodyPivot.rotation.x, forwardLean, dt * 10);
 
-    // 4. Bamboo stick aim & swing animation
     if (this.swingTimer > 0) {
       this.swingTimer = Math.max(0, this.swingTimer - dt);
       const p = 1 - this.swingTimer / this.swingDuration;
-      // Forward thrust + gentle dip at tip
       const thrust = Math.sin(p * Math.PI);
       this.rightArm.rotation.x = -0.55 - thrust * 0.65;
       this.rightArm.rotation.z = -0.18 * thrust;
       this.stickPivot.rotation.x = -0.1 + thrust * 0.35;
+      this.playGlbClip('swing');
 
       if (p >= 0.35 && p <= 0.75 && !this.swingHitWindowFired) {
         this.swingHitWindowFired = true;

@@ -104,15 +104,16 @@ export class GrassSystem {
         varying float vFogDepth;
 
         void main() {
-          vec3 baseCol = vec3(0.11, 0.24, 0.08);
-          vec3 midCol = mix(vec3(0.24, 0.46, 0.14), vec3(0.32, 0.52, 0.16), vTint);
-          vec3 tipCol = mix(vec3(0.54, 0.68, 0.22), uSunColor * 0.88, 0.48);
+          // Linear-space lush kampung grass colors (gamma-encoded by OutputPass)
+          vec3 baseCol = vec3(0.025, 0.08, 0.015);
+          vec3 midCol = mix(vec3(0.06, 0.19, 0.03), vec3(0.1, 0.24, 0.04), vTint);
+          vec3 tipCol = mix(vec3(0.22, 0.34, 0.05), uSunColor * 0.48, 0.42);
 
           vec3 col = mix(baseCol, midCol, smoothstep(0.0, 0.55, vHeight));
           col = mix(col, tipCol, smoothstep(0.45, 1.0, vHeight));
 
-          // Warm golden translucency rim at upper tips
-          col += uSunColor * 0.14 * smoothstep(0.65, 1.0, vHeight);
+          // Subtle golden backlit translucency on blade tips
+          col += uSunColor * 0.06 * smoothstep(0.7, 1.0, vHeight);
 
           float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
           col = mix(col, uFogColor, fogFactor);

@@ -189,6 +189,30 @@ export class DragonflyManager {
     return this.dragonflies.filter((d) => d.state !== 'respawn').length;
   }
 
+  public getClosestDragonflyInfo(
+    playerPos: THREE.Vector3,
+    cameraYaw: number,
+  ): { distance: number; pan: number } {
+    let minDist = Infinity;
+    let pan = 0;
+    const rightX = Math.cos(cameraYaw);
+    const rightZ = -Math.sin(cameraYaw);
+
+    for (const d of this.dragonflies) {
+      if (d.state === 'respawn') continue;
+      const dx = d.position.x - playerPos.x;
+      const dz = d.position.z - playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < minDist) {
+        minDist = dist;
+        if (dist > 0.01) {
+          pan = THREE.MathUtils.clamp((dx * rightX + dz * rightZ) / dist, -1, 1);
+        }
+      }
+    }
+    return { distance: minDist, pan };
+  }
+
   public spawnBurst(pos: THREE.Vector3, colorHex: number, isRainbow: boolean): void {
     const count = isRainbow ? 20 : 12;
     const rainbowPalette = [0xec4899, 0xf59e0b, 0x2dd4bf, 0x818cf8, 0xfef08a];
@@ -433,9 +457,9 @@ export class DragonflyManager {
       this.thoraxInst.setMatrixAt(i, this.dummy.matrix);
       this.tailInst.setMatrixAt(i, this.dummy.matrix);
 
-      // Species color (rainbow shifts HSL continuously!)
+      // Species color (rainbow shifts HSL continuously with HDR boost for selective bloom!)
       if (d.species.id === 'pelangi') {
-        this.tmpColor.setHSL((elapsedTime * 0.32) % 1, 0.92, 0.58);
+        this.tmpColor.setHSL((elapsedTime * 0.32) % 1, 0.92, 0.62).multiplyScalar(1.65);
       } else {
         this.tmpColor.setHex(d.species.bodyColor);
       }
@@ -453,7 +477,7 @@ export class DragonflyManager {
 
       this.tmpColor.setHex(d.species.wingColor);
       if (d.species.id === 'pelangi') {
-        this.tmpColor.setHSL((elapsedTime * 0.45 + 0.3) % 1, 0.85, 0.78);
+        this.tmpColor.setHSL((elapsedTime * 0.45 + 0.3) % 1, 0.9, 0.78).multiplyScalar(1.85);
       }
 
       for (let w = 0; w < 4; w++) {

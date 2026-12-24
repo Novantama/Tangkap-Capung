@@ -5,6 +5,8 @@ export class AudioManager {
   private cicadaGain: GainNode | null = null;
   private cicadaOscA: OscillatorNode | null = null;
   private cicadaOscB: OscillatorNode | null = null;
+  private buzzGain: GainNode | null = null;
+  private buzzPanner: StereoPannerNode | null = null;
 
   private muted = false;
   private initialized = false;
@@ -86,6 +88,29 @@ export class AudioManager {
     this.cicadaGain.connect(this.masterGain);
     this.cicadaOscA.start();
     this.cicadaOscB.start();
+
+    // Spatial proximity dragonfly wing-buzz (stereo panned when sneaking close!)
+    const buzzOsc = this.ctx.createOscillator();
+    buzzOsc.type = 'sawtooth';
+    buzzOsc.frequency.value = 148;
+    const buzzFilter = this.ctx.createBiquadFilter();
+    buzzFilter.type = 'bandpass';
+    buzzFilter.frequency.value = 320;
+    buzzFilter.Q.value = 3.2;
+
+    this.buzzGain = this.ctx.createGain();
+    this.buzzGain.gain.value = 0.0001;
+
+    buzzOsc.connect(buzzFilter);
+    buzzFilter.connect(this.buzzGain);
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      this.buzzPanner = this.ctx.createStereoPanner();
+      this.buzzGain.connect(this.buzzPanner);
+      this.buzzPanner.connect(this.masterGain);
+    } else {
+      this.buzzGain.connect(this.masterGain);
+    }
+    buzzOsc.start();
   }
 
   public setMuted(muted: boolean): void {
@@ -99,7 +124,12 @@ export class AudioManager {
     return this.muted;
   }
 
-  public updateAmbience(dt: number, dayProgress: number): void {
+  public updateAmbience(
+    dt: number,
+    dayProgress: number,
+    closestBugDist = Infinity,
+    closestBugPan = 0,
+  ): void {
     if (!this.initialized || !this.ctx || this.muted) return;
     if (this.rustleCooldown > 0) this.rustleCooldown -= dt;
 
@@ -113,6 +143,13 @@ export class AudioManager {
       // Tonggeret gets louder past 45% toward sunset/magrib
       const duskFactor = Math.max(0, (dayProgress - 0.35) / 0.65);
       this.cicadaGain.gain.setTargetAtTime(0.001 + duskFactor * 0.038, now, 0.4);
+    }
+    if (this.buzzGain) {
+      const prox = closestBugDist < 3.6 ? Math.pow(1 - closestBugDist / 3.6, 2) : 0;
+      this.buzzGain.gain.setTargetAtTime(0.0001 + prox * 0.055, now, 0.08);
+      if (this.buzzPanner) {
+        this.buzzPanner.pan.setTargetAtTime(closestBugPan, now, 0.08);
+      }
     }
 
     // Occasional afternoon birds (stronger earlier in afternoon)

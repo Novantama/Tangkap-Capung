@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="55%" stop-color="#ea580c" />
+      <stop offset="100%" stop-color="#4c1d95" />
+    </linearGradient>
+    <linearGradient id="wing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#2dd4bf" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#f472b6" stop-opacity="0.9" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="384" cy="136" r="56" fill="#fef08a" opacity="0.85" />
+  <ellipse cx="176" cy="228" rx="94" ry="26" transform="rotate(-18 176 228)" fill="url(#wing)" />
+  <ellipse cx="336" cy="228" rx="94" ry="26" transform="rotate(18 336 228)" fill="url(#wing)" />
+  <ellipse cx="186" cy="272" rx="76" ry="20" transform="rotate(12 186 272)" fill="url(#wing)" opacity="0.85" />
+  <ellipse cx="326" cy="272" rx="76" ry="20" transform="rotate(-12 326 272)" fill="url(#wing)" opacity="0.85" />
+  <circle cx="256" cy="196" r="24" fill="#fff8ee" />
+  <rect x="246" y="210" width="20" height="148" rx="10" fill="#fff8ee" />
+  <line x1="120" y1="436" x2="256" y2="300" stroke="#fde68a" stroke-width="14" stroke-linecap="round" />
+  <circle cx="256" cy="300" r="20" fill="#fbbf24" stroke="#fffbeb" stroke-width="5" />
+</svg>

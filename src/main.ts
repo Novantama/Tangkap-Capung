@@ -168,6 +168,14 @@ document.getElementById('btn-book')!.addEventListener('click', (e) => {
 });
 document.getElementById('btn-close-book')!.addEventListener('click', () => toggleBook(false));
 
+const btnBloom = document.getElementById('btn-bloom')!;
+btnBloom.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  const enabled = engine.toggleBloom();
+  btnBloom.style.opacity = enabled ? '1' : '0.45';
+  showToast(enabled ? 'Selective Bloom aktif ✨' : 'Mode Performa Hemat (Bloom off)');
+});
+
 const btnAudio = document.getElementById('btn-audio')!;
 btnAudio.addEventListener('click', (e) => {
   (e.currentTarget as HTMLElement).blur();

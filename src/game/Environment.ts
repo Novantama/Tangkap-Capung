@@ -24,6 +24,7 @@ export class Environment {
     uTime: { value: number };
     uSkyColor: { value: THREE.Color };
     uSunColor: { value: THREE.Color };
+    uSunDir: { value: THREE.Vector3 };
   };
   private sapRingMesh!: THREE.Mesh;
   private sapGlowMesh!: THREE.Mesh;
@@ -34,6 +35,7 @@ export class Environment {
       uTime: { value: 0 },
       uSkyColor: { value: new THREE.Color(0xffb56b) },
       uSunColor: { value: new THREE.Color(0xfff1c1) },
+      uSunDir: { value: new THREE.Vector3(0.4, 0.5, -0.75).normalize() },
     };
 
     // Reed (ilalang tinggi) zones where Capung Hijau camouflages
@@ -46,6 +48,7 @@ export class Environment {
     this.buildGround();
     this.buildLotusPond();
     this.buildJackfruitTree();
+    this.buildBananaPalms();
     this.buildFlowerPatches();
     this.buildThornyBushes();
     this.buildBambooFence();
@@ -146,24 +149,33 @@ export class Environment {
         uniform float uTime;
         uniform vec3 uSkyColor;
         uniform vec3 uSunColor;
+        uniform vec3 uSunDir;
         varying vec2 vUv;
         varying vec3 vWorldPos;
         void main() {
-          vec2 p = vWorldPos.xz * 0.85;
-          float ripple = sin(p.x * 2.6 + uTime * 1.7) * cos(p.y * 2.4 - uTime * 1.4);
-          float ripple2 = sin((p.x - p.y) * 3.8 + uTime * 2.3);
-          float shimmer = smoothstep(0.55, 0.95, (ripple + ripple2) * 0.5 + 0.35);
+          vec2 p = vWorldPos.xz * 0.9;
+          float w1 = sin(p.x * 2.8 + uTime * 1.8) * cos(p.y * 2.5 - uTime * 1.4);
+          float w2 = sin((p.x - p.y) * 4.2 + uTime * 2.5);
+          float w3 = sin(length(vUv - 0.5) * 26.0 - uTime * 2.2) * 0.35;
+
+          vec3 normal = normalize(vec3((w1 + w2) * 0.08, 1.0, (w2 + w3) * 0.08));
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.0);
+
+          // Golden-hour sun glitter reflection path across water
+          vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
+          float spec = pow(max(dot(normal, halfVec), 0.0), 56.0) * 1.85;
+          float shimmer = smoothstep(0.55, 0.96, (w1 + w2) * 0.5 + 0.36);
 
           float radial = length(vUv - 0.5) * 2.0;
-          vec3 deepCol = vec3(0.06, 0.22, 0.25);
-          vec3 surfaceCol = mix(deepCol, uSkyColor * 0.62, 0.42 + (1.0 - radial) * 0.18);
-          surfaceCol += uSunColor * shimmer * 0.42;
+          vec3 deepCol = vec3(0.05, 0.21, 0.24);
+          vec3 surfaceCol = mix(deepCol, uSkyColor * 0.72, 0.32 + fresnel * 0.55);
+          surfaceCol += uSunColor * (shimmer * 0.32 + spec);
 
-          // Soft shore foam ring
           float edge = smoothstep(0.86, 1.0, radial);
-          surfaceCol = mix(surfaceCol, vec3(0.75, 0.72, 0.58), edge * 0.35);
+          surfaceCol = mix(surfaceCol, vec3(0.76, 0.72, 0.58), edge * 0.32);
 
-          gl_FragColor = vec4(surfaceCol, 0.92);
+          gl_FragColor = vec4(surfaceCol, 0.93);
         }
       `,
     });
@@ -282,14 +294,14 @@ export class Environment {
     });
     treeGroup.add(fruitsInst);
 
-    // Glowing amber sap notch (tempat oles getah) on front-right of trunk
+    // Glowing amber sap notch (tempat oles getah) on front-right of trunk (bloom-ready!)
     const sapMat = new THREE.MeshPhysicalMaterial({
       color: 0xf59e0b,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.55,
-      roughness: 0.08,
+      emissive: 0xffa822,
+      emissiveIntensity: 1.35,
+      roughness: 0.06,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      clearcoatRoughness: 0.04,
       ior: 1.48,
       transmission: 0.25,
     });
@@ -347,6 +359,62 @@ export class Environment {
     treeGroup.add(this.canopyGroup);
 
     this.group.add(treeGroup);
+  }
+
+  private buildBananaPalms(): void {
+    // Iconic Indonesian banana palms (Pohon Pisang) behind the lotus pond (2 draw calls total!)
+    const palmLocations: [number, number, number][] = [
+      [13.2, -10.8, 1.05],
+      [15.4, -8.2, 0.92],
+      [11.0, -12.6, 0.88],
+      [-15.2, -9.8, 1.0],
+      [-16.4, -7.2, 0.85],
+    ];
+
+    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 3.2, 7);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5f7d3a, roughness: 0.82 });
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, palmLocations.length);
+
+    const frondGeo = new THREE.PlaneGeometry(0.62, 2.35, 1, 3);
+    // Gentle tropical droop along the frond length
+    const fPos = frondGeo.attributes.position;
+    for (let i = 0; i < fPos.count; i++) {
+      const y = fPos.getY(i);
+      const t = (y + 1.175) / 2.35;
+      fPos.setZ(i, -t * t * 0.65);
+    }
+    frondGeo.translate(0, 1.175, 0);
+    frondGeo.rotateX(Math.PI * 0.36);
+    frondGeo.computeVertexNormals();
+
+    const frondMat = new THREE.MeshStandardMaterial({
+      color: 0x3f8c2f,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+    });
+    const frondsPerPalm = 6;
+    const fronds = new THREE.InstancedMesh(frondGeo, frondMat, palmLocations.length * frondsPerPalm);
+
+    const dummy = new THREE.Object3D();
+    let fIdx = 0;
+    palmLocations.forEach(([x, z, s], i) => {
+      dummy.position.set(x, 1.55 * s, z);
+      dummy.rotation.set(0.04, i * 1.1, 0.05);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+
+      for (let f = 0; f < frondsPerPalm; f++) {
+        const yaw = (f / frondsPerPalm) * Math.PI * 2 + i * 0.5;
+        dummy.position.set(x, 3.05 * s, z);
+        dummy.rotation.set(0.12, yaw, 0);
+        dummy.scale.set(s, s * (0.85 + (f % 2) * 0.2), s);
+        dummy.updateMatrix();
+        fronds.setMatrixAt(fIdx++, dummy.matrix);
+      }
+    });
+
+    this.group.add(trunks, fronds);
   }
 
   private buildFlowerPatches(): void {
@@ -439,7 +507,6 @@ export class Environment {
       roughness: 0.72,
     });
     const posts = new THREE.InstancedMesh(postGeo, bambooMat, segments);
-    posts.castShadow = true;
 
     const railLen = (2 * Math.PI * fenceRadius) / segments + 0.15;
     const railGeo = new THREE.CylinderGeometry(0.075, 0.075, railLen, 6);
@@ -557,11 +624,13 @@ export class Environment {
     elapsedTime: number,
     skyColor: THREE.Color,
     sunColor: THREE.Color,
+    sunDir: THREE.Vector3,
     needsSap: boolean,
   ): void {
     this.waterUniforms.uTime.value = elapsedTime;
     this.waterUniforms.uSkyColor.value.copy(skyColor);
     this.waterUniforms.uSunColor.value.copy(sunColor);
+    this.waterUniforms.uSunDir.value.copy(sunDir);
 
     // Gentle canopy sway
     this.canopyGroup.rotation.z = Math.sin(elapsedTime * 0.9) * 0.025;
@@ -573,6 +642,6 @@ export class Environment {
     (this.sapRingMesh.material as THREE.MeshBasicMaterial).opacity = needsSap ? 0.85 : 0.35;
 
     const glowMat = this.sapGlowMesh.material as THREE.MeshPhysicalMaterial;
-    glowMat.emissiveIntensity = 0.45 + Math.sin(elapsedTime * 3.5) * 0.2;
+    glowMat.emissiveIntensity = 1.15 + Math.sin(elapsedTime * 3.5) * 0.35;
   }
 }
