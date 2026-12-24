@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTerrainHeight, type Environment } from './Environment';
 import {
   POND_CENTER,
   POND_RADIUS,
@@ -7,7 +8,6 @@ import {
   type SpeciesDefinition,
   type SpeciesId,
 } from './types';
-import type { Environment } from './Environment';
 
 type BugState = 'perched' | 'patrol' | 'fleeing' | 'respawn';
 
@@ -192,9 +192,10 @@ export class DragonflyManager {
   public getClosestDragonflyInfo(
     playerPos: THREE.Vector3,
     cameraYaw: number,
-  ): { distance: number; pan: number } {
+  ): { distance: number; pan: number; position: THREE.Vector3 | null } {
     let minDist = Infinity;
     let pan = 0;
+    let position: THREE.Vector3 | null = null;
     const rightX = Math.cos(cameraYaw);
     const rightZ = -Math.sin(cameraYaw);
 
@@ -205,12 +206,13 @@ export class DragonflyManager {
       const dist = Math.hypot(dx, dz);
       if (dist < minDist) {
         minDist = dist;
+        position = d.position;
         if (dist > 0.01) {
           pan = THREE.MathUtils.clamp((dx * rightX + dz * rightZ) / dist, -1, 1);
         }
       }
     }
-    return { distance: minDist, pan };
+    return { distance: minDist, pan, position };
   }
 
   public spawnBurst(pos: THREE.Vector3, colorHex: number, isRainbow: boolean): void {
@@ -497,7 +499,8 @@ export class DragonflyManager {
         d.position.z - playerPos.z,
       );
       if (d.state !== 'fleeing' && distPlayer < d.species.awarenessRadius * 1.65) {
-        this.dummy.position.set(d.position.x, 0.06, d.position.z);
+        const ringY = Math.max(0.05, getTerrainHeight(d.position.x, d.position.z) + 0.06);
+        this.dummy.position.set(d.position.x, ringY, d.position.z);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.setScalar(d.species.awarenessRadius);
         this.dummy.updateMatrix();

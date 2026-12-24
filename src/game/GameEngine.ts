@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { AssetLoader } from './AssetLoader';
 import { AudioManager } from './AudioManager';
 import { DragonflyManager } from './DragonflyManager';
-import { Environment } from './Environment';
+import { Environment, getTerrainHeight } from './Environment';
 import { GrassSystem } from './GrassSystem';
 import { InputManager } from './InputManager';
 import { Player } from './Player';
@@ -27,10 +28,59 @@ export interface EngineCallbacks {
   onToggleDebug: () => void;
 }
 
+const STORAGE_KEY = 'tangkap_capung_save_v1';
+
+interface SavedProgress {
+  highScore: number;
+  allTimeSpeciesCaught: Record<SpeciesId, number>;
+}
+
+/**
+ * GTA VI / Unreal Engine-inspired Post-Process Volume:
+ * Subtle golden-hour color grading (warm sunlit highlights, rich cool-emerald shadows) + soft cinema vignette.
+ */
+const CinematicGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uWarmth: { value: 0.08 },
+    uVignette: { value: 0.24 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uWarmth;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 col = tex.rgb;
+
+      // Subtle S-curve contrast & golden-hour highlight warmth
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col += vec3(uWarmth, uWarmth * 0.45, -uWarmth * 0.35) * smoothstep(0.25, 0.9, lum);
+      col = mix(vec3(lum), col, 1.09);
+
+      // Soft photographic lens vignette
+      vec2 d = vUv - 0.5;
+      float vig = 1.0 - dot(d, d) * uVignette * 2.2;
+      col *= clamp(vig, 0.72, 1.0);
+
+      gl_FragColor = vec4(col, tex.a);
+    }
+  `,
+};
+
 export class GameEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
+  private readonly gradePass: ShaderPass;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sunLight: THREE.DirectionalLight;
@@ -51,6 +101,7 @@ export class GameEngine {
   private paused = false;
   private dayEnded = false;
   private bloomEnabled = true;
+  private portraitCam = false;
   private rafId = 0;
   private lastFrameTime = 0;
   private elapsedTime = 0;
@@ -61,13 +112,23 @@ export class GameEngine {
   private readonly camPos = new THREE.Vector3(0, 6, 13);
   private readonly camLookAt = new THREE.Vector3(0, 1.2, 5.5);
 
-  // Scoring & collection
+  // Scoring, quests & persistent collection
   private score = 0;
+  private highScore = 0;
   private combo = 0;
   private comboTimer = 0;
   private bestCombo = 0;
   private totalCaught = 0;
+  private dippedSapOnce = false;
   private speciesCaught: Record<SpeciesId, number> = {
+    merah: 0,
+    biru: 0,
+    hijau: 0,
+    kuning: 0,
+    ungu: 0,
+    pelangi: 0,
+  };
+  private allTimeSpeciesCaught: Record<SpeciesId, number> = {
     merah: 0,
     biru: 0,
     hijau: 0,
@@ -84,7 +145,7 @@ export class GameEngine {
   private lastSceneTris = 0;
   private hudEmitAccum = 0;
 
-  // Reusable colors for golden hour -> sunset -> magrib interpolation
+  // Reusable colors
   private readonly colSkyAfternoon = new THREE.Color(0x88c9e8);
   private readonly colSkySunset = new THREE.Color(0xf5924d);
   private readonly colSkyMagrib = new THREE.Color(0x3b2459);
@@ -98,8 +159,9 @@ export class GameEngine {
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
+    this.loadSavedProgress();
 
-    // Renderer: ACES Filmic Tone Mapping + DPR cap at 1.5x (GDD performance rule)
+    // Renderer: ACES Filmic Tone Mapping + DPR cap at 1.5x
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -109,59 +171,71 @@ export class GameEngine {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.fog = new THREE.Fog(0xf2be82, 26, 72);
+    this.fog = new THREE.Fog(0xf2be82, 26, 74);
     this.scene.fog = this.fog;
 
+    // Real Image-Based Lighting (IBL) via PMREMGenerator for Unreal-style sky bounce & PBR reflections!
+    this.buildSunsetIBL();
+
     this.camera = new THREE.PerspectiveCamera(
-      52,
+      50,
       window.innerWidth / window.innerHeight,
       0.1,
       160,
     );
 
-    // Post-processing: ACES + Selective Bloom (threshold 0.92 -> only sun, sap, rainbow wings, fireflies bloom!)
+    // Post-processing: Render -> Selective Bloom -> GTA/Unreal Color Grading & Vignette -> ACES Output
     this.composer = new EffectComposer(this.renderer);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(window.innerWidth, window.innerHeight);
     const renderPass = new RenderPass(this.scene, this.camera);
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.34, // gentle cinematic strength
-      0.52, // soft radius
-      0.92, // high selective threshold
+      0.32,
+      0.5,
+      0.94,
     );
+    this.gradePass = new ShaderPass(CinematicGradeShader);
     const outputPass = new OutputPass();
+
     this.composer.addPass(renderPass);
     this.composer.addPass(this.bloomPass);
+    this.composer.addPass(this.gradePass);
     this.composer.addPass(outputPass);
 
-    // Single Directional Light with focused shadow frustum following the child (exact GDD rule!)
-    this.sunLight = new THREE.DirectionalLight(0xffe1a8, 2.5);
+    // Single Directional Light with crisp 2048x2048 shadow frustum tracking the child
+    this.sunLight = new THREE.DirectionalLight(0xffe1a8, 2.55);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 48;
+    this.sunLight.shadow.camera.far = 52;
     const d = 14;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0004;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.hemiLight = new THREE.HemisphereLight(0xffe7c2, 0x4f6838, 1.25);
+    this.hemiLight = new THREE.HemisphereLight(0xffe7c2, 0x4f6838, 1.15);
     this.scene.add(this.hemiLight);
 
     // Systems
     this.input = new InputManager(canvas);
     this.input.onToggleBook = callbacks.onToggleBook;
     this.input.onToggleDebug = callbacks.onToggleDebug;
+    this.input.onTogglePortraitCam = () => {
+      const active = this.togglePortraitCamera();
+      this.callbacks.onToast(
+        active ? '📷 Kamera Potret Wajah aktif (tekan V untuk kembali)' : '🎥 Kamera Berburu aktif',
+      );
+    };
 
     this.audio = new AudioManager();
     this.assetLoader = new AssetLoader(this.renderer);
@@ -169,6 +243,7 @@ export class GameEngine {
     this.env = new Environment();
     this.grass = new GrassSystem(this.env.reedCenters);
     this.player = new Player();
+    this.player.position.y = getTerrainHeight(this.player.position.x, this.player.position.z);
     this.dragonflies = new DragonflyManager(this.env);
 
     this.scene.add(this.sky.group);
@@ -177,7 +252,6 @@ export class GameEngine {
     this.scene.add(this.player.group);
     this.scene.add(this.dragonflies.group);
 
-    // Attempt to load any Fase 2 Blender .glb assets placed in public/models/
     void this.tryAttachProductionAssets();
 
     window.addEventListener('resize', this.handleResize);
@@ -185,11 +259,86 @@ export class GameEngine {
     this.renderFrame();
   }
 
+  /**
+   * Generates a warm golden-hour HDR IBL environment map via PMREMGenerator
+   * so realistic skin, glossy jackfruit leaves, bark, water, and metallic dragonflies reflect sky light.
+   */
+  private buildSunsetIBL(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+
+    const envSkyGeo = new THREE.SphereGeometry(20, 16, 12);
+    const envSkyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: /* glsl */ `
+        varying vec3 vPos;
+        void main() {
+          vPos = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vPos;
+        void main() {
+          float y = vPos.y;
+          vec3 ground = vec3(0.18, 0.24, 0.11);
+          vec3 horizon = vec3(1.15, 0.72, 0.38);
+          vec3 zenith = vec3(0.32, 0.56, 0.85);
+          vec3 col = y > 0.0
+            ? mix(horizon, zenith, pow(y, 0.55))
+            : mix(horizon * 0.7, ground, clamp(-y * 2.5, 0.0, 1.0));
+          // Bright golden sun bounce lobe
+          vec3 sunDir = normalize(vec3(0.45, 0.38, -0.8));
+          col += vec3(2.4, 1.8, 0.9) * pow(max(dot(vPos, sunDir), 0.0), 18.0);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    envScene.add(new THREE.Mesh(envSkyGeo, envSkyMat));
+
+    const envRT = pmrem.fromScene(envScene, 0.04);
+    this.scene.environment = envRT.texture;
+    envSkyGeo.dispose();
+    envSkyMat.dispose();
+    pmrem.dispose();
+  }
+
+  private loadSavedProgress(): void {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<SavedProgress>;
+      if (typeof parsed.highScore === 'number') {
+        this.highScore = parsed.highScore;
+      }
+      if (parsed.allTimeSpeciesCaught) {
+        this.allTimeSpeciesCaught = {
+          ...this.allTimeSpeciesCaught,
+          ...parsed.allTimeSpeciesCaught,
+        };
+      }
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }
+
+  private saveProgress(): void {
+    try {
+      const payload: SavedProgress = {
+        highScore: this.highScore,
+        allTimeSpeciesCaught: this.allTimeSpeciesCaught,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   private async tryAttachProductionAssets(): Promise<void> {
     const bundle = await this.assetLoader.loadAvailableAssets();
     if (bundle.child) {
       this.player.attachGLBModel(bundle.child);
-      this.callbacks.onToast('Model Blender child.glb aktif!');
+      this.callbacks.onToast('Model realistis child.glb aktif!');
     }
   }
 
@@ -221,11 +370,13 @@ export class GameEngine {
     this.dayTimer = 0;
     this.dayEnded = false;
     this.paused = false;
+    this.portraitCam = false;
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
     this.bestCombo = 0;
     this.totalCaught = 0;
+    this.dippedSapOnce = false;
     this.speciesCaught = {
       merah: 0,
       biru: 0,
@@ -234,7 +385,7 @@ export class GameEngine {
       ungu: 0,
       pelangi: 0,
     };
-    this.player.position.set(0, 0, 5.5);
+    this.player.position.set(0, getTerrainHeight(0, 5.5), 5.5);
     this.player.sapCharges = MAX_SAP_CHARGES;
     this.dragonflies.reset();
     this.start();
@@ -258,9 +409,30 @@ export class GameEngine {
     return this.bloomEnabled;
   }
 
+  public togglePortraitCamera(): boolean {
+    this.portraitCam = !this.portraitCam;
+    return this.portraitCam;
+  }
+
+  private getCurrentQuestText(): string {
+    if (this.speciesCaught.merah < 2) {
+      return `Misi: Tangkap Capung Merah di bunga (${this.speciesCaught.merah}/2)`;
+    }
+    if (!this.dippedSapOnce) {
+      return 'Misi: Oleskan getah segar di Pohon Nangka [E]';
+    }
+    if (this.speciesCaught.biru < 2) {
+      return `Misi: Tangkap Capung Biru di Kolam Teratai (${this.speciesCaught.biru}/2)`;
+    }
+    if (this.speciesCaught.pelangi < 1) {
+      return 'Misi Rahasia: Capai Kombo x3 / Senja & tangkap Capung Pelangi!';
+    }
+    return '🏆 Semua Misi Sore Selesai! Pecahkan Rekor Tertinggimu!';
+  }
+
   public getSnapshot(): HudSnapshot {
     const dayProgress = Math.min(1, this.dayTimer / DAY_DURATION_SECONDS);
-    const totalMinutes = Math.floor(dayProgress * 120); // 16:00 -> 18:00
+    const totalMinutes = Math.floor(dayProgress * 120);
     const hour = 16 + Math.floor(totalMinutes / 60);
     const minute = totalMinutes % 60;
     const clockText = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
@@ -282,10 +454,12 @@ export class GameEngine {
 
     return {
       score: this.score,
+      highScore: this.highScore,
       combo: this.combo,
       bestCombo: this.bestCombo,
       totalCaught: this.totalCaught,
       speciesCaught: { ...this.speciesCaught },
+      allTimeSpeciesCaught: { ...this.allTimeSpeciesCaught },
       sapCharges: this.player.sapCharges,
       maxSapCharges: MAX_SAP_CHARGES,
       stance: this.player.stance,
@@ -293,6 +467,8 @@ export class GameEngine {
       clockText,
       phaseLabel,
       promptText,
+      questText: this.getCurrentQuestText(),
+      portraitCam: this.portraitCam,
       activeDragonflies: this.dragonflies.getActiveCount(),
       fps: this.currentFps,
       drawCalls: this.lastSceneCalls,
@@ -319,7 +495,6 @@ export class GameEngine {
     this.lastFrameTime = now;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
-    // FPS counter
     this.fpsAccum += dt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.5) {
@@ -340,7 +515,6 @@ export class GameEngine {
     this.dayTimer += dt;
     const dayProgress = Math.min(1, this.dayTimer / DAY_DURATION_SECONDS);
 
-    // Combo decay timer (12 seconds window)
     if (this.combo > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
@@ -351,10 +525,11 @@ export class GameEngine {
     const inputState = this.input.sample();
     this.cameraYaw += inputState.cameraYawDelta;
 
-    // Dip sap action near Jackfruit Tree
+    // Dip sap action
     if (inputState.dipPressed) {
       if (this.env.isNearTree(this.player.position)) {
         if (this.player.triggerDip(TREE_POS.x, TREE_POS.z)) {
+          this.dippedSapOnce = true;
           this.audio.playDipSap();
           this.callbacks.onToast('Getah nangka segar dioleskan! Radius tangkap maksimal!');
         }
@@ -372,19 +547,24 @@ export class GameEngine {
       }
     }
 
-    // Update player physics & animation
+    const closestBefore = this.dragonflies.getClosestDragonflyInfo(
+      this.player.position,
+      this.cameraYaw,
+    );
+
     const { checkCatchHit, runningInGrass } = this.player.update(
       dt,
       inputState,
       this.cameraYaw,
       (pos) => this.env.clampAndCollide(pos),
+      getTerrainHeight,
+      closestBefore.position,
     );
 
     if (runningInGrass) {
       this.audio.playGrassRustle();
     }
 
-    // Bush snag check
     if (this.env.isTouchingBush(this.player.position) && this.player.speed > 1.8) {
       if (this.player.tryBushSnag()) {
         this.audio.playBushSnag();
@@ -392,7 +572,6 @@ export class GameEngine {
       }
     }
 
-    // Catch hit test
     if (checkCatchHit) {
       const tipPos = this.player.getStickTipWorldPosition();
       const caught = this.dragonflies.tryCatchAt(tipPos, this.player.getCatchRadius());
@@ -402,9 +581,15 @@ export class GameEngine {
         if (this.combo > this.bestCombo) this.bestCombo = this.combo;
         this.totalCaught++;
         this.speciesCaught[caught.id]++;
+        this.allTimeSpeciesCaught[caught.id]++;
 
         const earned = caught.points + (this.combo - 1) * 35;
         this.score += earned;
+        if (this.score > this.highScore) {
+          this.highScore = this.score;
+        }
+        this.saveProgress();
+
         this.player.consumeSap(1);
         this.audio.playCatch(this.combo, caught.id === 'pelangi');
 
@@ -416,7 +601,6 @@ export class GameEngine {
       }
     }
 
-    // Update atmosphere, sky dome, lighting, environment, grass, dragonflies & spatial audio
     this.updateLighting(dayProgress);
     this.sky.update(this.elapsedTime, dayProgress, this.curSun);
     this.env.update(
@@ -424,6 +608,7 @@ export class GameEngine {
       this.curSky,
       this.curSun,
       this.sky.sunDirection,
+      dayProgress,
       this.player.sapCharges <= 1,
     );
     this.grass.update(this.elapsedTime, this.player.position, this.curSun, this.fog.color);
@@ -442,7 +627,6 @@ export class GameEngine {
     this.audio.updateAmbience(dt, dayProgress, closest.distance, closest.pan);
     this.updateCamera(dt);
 
-    // Emit HUD at ~10 Hz
     this.hudEmitAccum += dt;
     if (this.hudEmitAccum >= 0.1) {
       this.hudEmitAccum = 0;
@@ -451,6 +635,7 @@ export class GameEngine {
 
     if (dayProgress >= 1) {
       this.dayEnded = true;
+      this.saveProgress();
       this.emitHud();
       this.callbacks.onDayEnd(this.getSnapshot());
     }
@@ -470,11 +655,14 @@ export class GameEngine {
     this.fog.color.copy(this.curSky).lerp(this.curSun, 0.25);
 
     this.sunLight.color.copy(this.curSun);
-    this.sunLight.intensity = 2.5 - dayProgress * 1.1;
+    this.sunLight.intensity = 2.55 - dayProgress * 1.1;
     this.hemiLight.color.copy(this.curSky);
-    this.hemiLight.intensity = 1.25 - dayProgress * 0.42;
+    this.hemiLight.intensity = 1.15 - dayProgress * 0.4;
 
-    // Align shadow-casting directional light with sky sun disc!
+    // Subtle golden-hour warmth boost in post-process grading during peak sunset
+    const sunsetPeak = Math.sin(dayProgress * Math.PI);
+    this.gradePass.uniforms['uWarmth'].value = 0.05 + sunsetPeak * 0.08;
+
     const sunDir = this.sky.sunDirection;
     this.sunLight.position.set(
       this.player.position.x + sunDir.x * 24,
@@ -485,24 +673,42 @@ export class GameEngine {
   }
 
   private updateCamera(dt: number): void {
-    const isDipping = this.player.isDipping();
-    const isCrouching = this.player.stance === 'crouch';
+    const desiredPos = new THREE.Vector3();
+    const desiredLook = new THREE.Vector3();
 
-    const dist = isDipping ? 4.3 : isCrouching ? 6.4 : 7.6;
-    const height = isDipping ? 2.6 : isCrouching ? 3.9 : 4.9;
+    if (this.portraitCam) {
+      // Cinematic close-up portrait camera right in front of the 10-year-old child's face!
+      const faceYaw = this.player.getFacingAngle();
+      desiredPos.set(
+        this.player.position.x + Math.sin(faceYaw) * 1.18 + Math.cos(faceYaw) * 0.22,
+        this.player.position.y + 1.44,
+        this.player.position.z + Math.cos(faceYaw) * 1.18 - Math.sin(faceYaw) * 0.22,
+      );
+      desiredLook.set(
+        this.player.position.x,
+        this.player.position.y + 1.36,
+        this.player.position.z,
+      );
+    } else {
+      const isDipping = this.player.isDipping();
+      const isCrouching = this.player.stance === 'crouch';
 
-    const desiredPos = new THREE.Vector3(
-      this.player.position.x + Math.sin(this.cameraYaw) * dist,
-      this.player.position.y + height,
-      this.player.position.z + Math.cos(this.cameraYaw) * dist,
-    );
-    const desiredLook = new THREE.Vector3(
-      this.player.position.x,
-      this.player.position.y + 1.25,
-      this.player.position.z,
-    );
+      const dist = isDipping ? 4.2 : isCrouching ? 6.2 : 7.4;
+      const height = isDipping ? 2.5 : isCrouching ? 3.8 : 4.7;
 
-    const smooth = Math.min(1, dt * 6.5);
+      desiredPos.set(
+        this.player.position.x + Math.sin(this.cameraYaw) * dist,
+        this.player.position.y + height,
+        this.player.position.z + Math.cos(this.cameraYaw) * dist,
+      );
+      desiredLook.set(
+        this.player.position.x,
+        this.player.position.y + 1.18,
+        this.player.position.z,
+      );
+    }
+
+    const smooth = Math.min(1, dt * 7.2);
     this.camPos.lerp(desiredPos, smooth);
     this.camLookAt.lerp(desiredLook, smooth);
 

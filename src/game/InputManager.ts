@@ -27,6 +27,7 @@ export class InputManager {
 
   public onToggleBook?: () => void;
   public onToggleDebug?: () => void;
+  public onTogglePortraitCam?: () => void;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -54,6 +55,8 @@ export class InputManager {
         this.dipQueued = true;
       } else if (code === 'KeyB') {
         this.onToggleBook?.();
+      } else if (code === 'KeyV') {
+        this.onTogglePortraitCam?.();
       } else if (code === 'F3') {
         e.preventDefault();
         this.onToggleDebug?.();

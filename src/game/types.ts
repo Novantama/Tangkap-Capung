@@ -131,10 +131,12 @@ export interface InputState {
 
 export interface HudSnapshot {
   score: number;
+  highScore: number;
   combo: number;
   bestCombo: number;
   totalCaught: number;
   speciesCaught: Record<SpeciesId, number>;
+  allTimeSpeciesCaught: Record<SpeciesId, number>;
   sapCharges: number;
   maxSapCharges: number;
   stance: MovementStance;
@@ -142,6 +144,8 @@ export interface HudSnapshot {
   clockText: string;
   phaseLabel: string;
   promptText: string | null;
+  questText: string;
+  portraitCam: boolean;
   activeDragonflies: number;
   fps: number;
   drawCalls: number;

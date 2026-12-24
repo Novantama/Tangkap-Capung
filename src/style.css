@@ -294,6 +294,16 @@ body,
   transition: width 0.2s linear;
 }
 
+.quest-line {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #fde68a;
+  opacity: 0.92;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .hud-actions {
   pointer-events: auto;
   display: flex;

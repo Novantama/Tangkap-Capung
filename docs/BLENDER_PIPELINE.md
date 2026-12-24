@@ -33,6 +33,25 @@ gltf-transform etc1s tmp/child-draco.glb public/models/child.glb --quality 180
 
 > Salin decoder Draco (`three/examples/jsm/libs/draco/`) ke `public/draco/` dan Basis transcoder (`three/examples/jsm/libs/basis/`) ke `public/basis/` saat mulai menaruh file `.glb` terkompresi di `public/models/`.
 
-## 4. Target Akhir Fase 2
+## 4. Upgrade Karakter ke Photorealistic GTA VI / MetaHuman (Wajah Anak 10 Tahun Real)
+
+Engine sudah otomatis menormalkan tinggi karakter ke **1,38 m** dan memasang **Sunset HDR IBL + 2048px Soft Shadows + ACES Color Grading**. Untuk mengganti karakter prosedural Tahap 3 dengan model wajah manusia real kelas AAA:
+
+1. **Opsi 1 — MetaHuman Creator (Gratis, Kualitas Unreal Engine 5)**:
+   - Buat karakter anak usia ~10 tahun di **MetaHuman Creator**, ekspor via Quixel Bridge ke Blender (LOD2 ~12k–18k tris agar tetap 60 FPS di browser), bake tekstur kulit + mata ke 1–2 atlas 1024 px.
+2. **Opsi 2 — MakeHuman / MPFB2 di Blender 4.x (Gratis & Open-Source)**:
+   - Pasang add-on **MPFB2** di Blender 4.x, atur slider **Age = 10 tahun**, ras Asia Tenggara/Indonesia, rambut pendek, kaus teal, celana pendek, dan topi merah.
+3. **Opsi 3 — AI Photo-to-3D (Tripo3D / Meshy / Rodin) + Rig Mixamo**:
+   - Generate foto potret 3D anak 10 tahun → auto-rig di **Mixamo** (`Idle`, `Walk`, `Crouch`, `Run`, `Swing`, `Dip`) → ekspor ke `public/models/child.glb`.
+4. Tambahkan empty node bernama `StickTip` di ujung lidi, kompres dengan `gltf-transform`, lalu daftarkan di `public/models/manifest.json`:
+   ```json
+   {
+     "models": {
+       "child": "./models/child.glb"
+     }
+   }
+   ```
+
+## 5. Target Akhir Produksi
 - Total seluruh file `.glb` di `public/models/` **di bawah 8 MB** (total unduhan web **< 12 MB**).
 - Karakter anak menggunakan **1 SkinnedMesh draw call** sehingga total draw calls frame tetap **< 60 draw calls** di 60 FPS.

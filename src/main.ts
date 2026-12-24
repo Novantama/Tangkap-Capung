@@ -17,6 +17,7 @@ const elSpecies = document.getElementById('hud-species')!;
 const elTimePhase = document.getElementById('hud-time-phase')!;
 const elClock = document.getElementById('hud-clock')!;
 const elTimeFill = document.getElementById('hud-time-fill') as HTMLElement;
+const elQuest = document.getElementById('hud-quest')!;
 const elStance = document.getElementById('hud-stance')!;
 const elSapLabel = document.getElementById('hud-sap-label')!;
 const elSapDrops = document.getElementById('hud-sap-drops')!;
@@ -46,7 +47,7 @@ function showToast(text: string, variant: 'normal' | 'rainbow' | 'warn' = 'norma
 function renderBook(snapshot: HudSnapshot): void {
   elBookGrid.innerHTML = '';
   for (const sp of SPECIES_LIST) {
-    const count = snapshot.speciesCaught[sp.id] ?? 0;
+    const count = snapshot.allTimeSpeciesCaught[sp.id] ?? 0;
     const discovered = count > 0;
     const card = document.createElement('div');
     card.className = `species-card ${discovered ? '' : 'locked'}`;
@@ -56,7 +57,7 @@ function renderBook(snapshot: HudSnapshot): void {
           <span class="species-swatch" style="background:${sp.swatchCss};"></span>
           <span class="species-name">${discovered ? sp.name : '???'}</span>
         </div>
-        <span class="species-count">${discovered ? `×${count}` : 'Belum'}</span>
+        <span class="species-count">${discovered ? `Total ×${count}` : 'Belum'}</span>
       </div>
       <div class="species-meta">${sp.habitat} • +${sp.points} poin</div>
       <div class="species-desc">${sp.behaviorDesc}</div>
@@ -70,12 +71,13 @@ function renderHud(snap: HudSnapshot): void {
   elScore.textContent = snap.score.toLocaleString('id-ID');
   elCombo.textContent = `x${snap.combo}`;
 
-  const discoveredCount = Object.values(snap.speciesCaught).filter((n) => n > 0).length;
+  const discoveredCount = Object.values(snap.allTimeSpeciesCaught).filter((n) => n > 0).length;
   elSpecies.textContent = `${discoveredCount}/${SPECIES_LIST.length}`;
 
   elTimePhase.textContent = snap.phaseLabel;
   elClock.textContent = snap.clockText;
   elTimeFill.style.width = `${(snap.dayProgress * 100).toFixed(1)}%`;
+  elQuest.textContent = snap.questText;
 
   // Stance badge
   elStance.className = `stance-badge ${snap.stance}`;
@@ -167,6 +169,16 @@ document.getElementById('btn-book')!.addEventListener('click', (e) => {
   toggleBook();
 });
 document.getElementById('btn-close-book')!.addEventListener('click', () => toggleBook(false));
+
+const btnCam = document.getElementById('btn-cam')!;
+btnCam.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  const active = engine.togglePortraitCamera();
+  btnCam.style.opacity = active ? '1' : '0.8';
+  showToast(
+    active ? '📷 Kamera Potret Wajah aktif (tekan V untuk kembali)' : '🎥 Kamera Berburu aktif',
+  );
+});
 
 const btnBloom = document.getElementById('btn-bloom')!;
 btnBloom.addEventListener('click', (e) => {

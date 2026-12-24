@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getTerrainHeight } from './Environment';
 import { POND_CENTER, POND_RADIUS, TREE_POS, TREE_TRUNK_RADIUS, WORLD_RADIUS } from './types';
 
 /**
@@ -160,7 +161,7 @@ export class GrassSystem {
         : 0.35 + Math.random() * 0.45;
       const scaleX = isTallReed ? 1.15 : 0.8 + Math.random() * 0.55;
 
-      dummy.position.set(x, 0, z);
+      dummy.position.set(x, getTerrainHeight(x, z) - 0.02, z);
       dummy.rotation.set(
         (Math.random() - 0.5) * 0.18,
         Math.random() * Math.PI * 2,
