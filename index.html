@@ -24,9 +24,9 @@
             <img src="./assets/hero-poster.jpg" alt="Tangkap Capung: Getah Pohon Key Art" />
             <div class="hero-banner-fade"></div>
           </div>
-          <div class="badge">TAHAP 3 • NANO BANANA PHOTOREALISTIC ASSETS</div>
+          <div class="badge">AAA EDITION • BLENDER 5.3 • POLY HAVEN CC0 • HDR + N8AO</div>
           <h1>Tangkap Capung</h1>
-          <p class="subtitle">Getah Pohon Nangka • Sore Kampung 3D</p>
+          <p class="subtitle">Getah Pohon Nangka • Sore Kampung Ultra-Detail 3D</p>
           <p class="desc">
             Mengendap pelan di rumput sore, oleskan getah nangka di ujung lidi, lalu tempelkan ke
             enam spesies capung sebelum langit berubah magrib!
@@ -100,11 +100,14 @@
 
           <!-- Right: Buttons -->
           <div class="hud-actions">
+            <button id="btn-quality" class="icon-btn" title="Ganti Kualitas Grafis (Ultra/Tinggi/Imbang/Hemat)">
+              ⚙️ <span id="hud-quality-label">Tinggi</span>
+            </button>
             <button id="btn-book" class="icon-btn" title="Buku Koleksi (B)">
               📖 <span>Koleksi</span>
             </button>
-            <button id="btn-cam" class="icon-btn" title="Kamera Potret Wajah (V)">📷</button>
-            <button id="btn-bloom" class="icon-btn" title="Selective Bloom On/Off">✨</button>
+            <button id="btn-cam" class="icon-btn" title="Kamera Potret Bokeh (V)">📷</button>
+            <button id="btn-bloom" class="icon-btn" title="HDR Bloom On/Off">✨</button>
             <button id="btn-audio" class="icon-btn" title="Suara On/Off">🔊</button>
             <button id="btn-debug" class="icon-btn" title="Info Performa (F3)">⚡</button>
           </div>
@@ -119,6 +122,8 @@
         <!-- Debug overlay -->
         <div id="debug-panel" class="debug-panel hidden">
           <div>FPS: <span id="dbg-fps">60</span></div>
+          <div>Grafis: <span id="dbg-quality">high</span></div>
+          <div>Model GLB/glTF: <span id="dbg-models">0</span></div>
           <div>Draw Calls: <span id="dbg-calls">0</span></div>
           <div>Triangles: <span id="dbg-tris">0</span></div>
           <div>DPR: <span id="dbg-dpr">1.0</span></div>

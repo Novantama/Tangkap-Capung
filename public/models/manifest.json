@@ -1,3 +1,20 @@
 {
-  "models": {}
+  "models": {
+    "child": "./models/child.glb",
+    "dragonfly": "./models/dragonfly.glb",
+    "kampung_hero_kit": "./models/kampung_hero_kit.glb",
+    "island_tree_01": "./models/island_tree_01.glb",
+    "island_tree_02": "./models/island_tree_02.glb",
+    "shrub_01": "./models/shrub_01.glb",
+    "modular_wooden_pier": "./models/modular_wooden_pier.glb",
+    "rock_moss_set_01": "./models/rock_moss_set_01.glb",
+    "boulder_01": "./models/boulder_01.glb",
+    "tree_stump_01": "./assets/ph/models/tree_stump_01/tree_stump_01_1k.gltf",
+    "wooden_bucket_01": "./assets/ph/models/wooden_bucket_01/wooden_bucket_01_1k.gltf",
+    "wooden_lantern_01": "./assets/ph/models/wooden_lantern_01/wooden_lantern_01_1k.gltf",
+    "shrub_02": "./assets/ph/models/shrub_02/shrub_02_1k.gltf",
+    "fern_02": "./assets/cc0/fern_02/fern_02_1k.gltf",
+    "grass_medium_01": "./assets/ph/models/grass_medium_01/grass_medium_01_1k.gltf",
+    "flower_gazania": "./assets/ph/models/flower_gazania/flower_gazania_1k.gltf"
+  }
 }

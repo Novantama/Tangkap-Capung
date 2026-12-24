@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getTerrainHeight, type Environment } from './Environment';
 import {
   POND_CENTER,
@@ -21,8 +22,13 @@ interface DragonflyInstance {
   velocity: THREE.Vector3;
   timer: number;
   wingPhase: number;
-  alertLevel: number; // 0..1
+  alertLevel: number;
   zigPhase: number;
+  // Articulated 3D GLB instance group (if loaded)
+  modelGroup: THREE.Group | null;
+  wings: THREE.Object3D[];
+  bodyMat: THREE.MeshPhysicalMaterial | null;
+  wingMat: THREE.MeshPhysicalMaterial | null;
 }
 
 interface SparkleParticle {
@@ -34,11 +40,14 @@ interface SparkleParticle {
 }
 
 const MAX_BUGS = 16;
-const MAX_SPARKS = 64;
+const MAX_SPARKS = 72;
 
 /**
- * Renders all dragonflies (bodies, tails, wings, awareness rings, and catch sparkles)
- * in just 5 InstancedMesh draw calls total to stay strictly inside the <60 draw-call GDD budget.
+ * Ultra-Detailed Odonata Dragonfly Manager:
+ *  - Renders each dragonfly with the real Blender 5.3 multi-part `dragonfly.glb`:
+ *    sculpted 10-segment body + faceted compound eyes + 6 spiny legs + 4 corrugated flapping wings!
+ *  - Species-specific physical metallic iridescence & HDR rainbow shimmer (selective bloom!)
+ *  - Stealth awareness rings on ground + sparkling catch burst VFX
  */
 export class DragonflyManager {
   public readonly group = new THREE.Group();
@@ -46,14 +55,14 @@ export class DragonflyManager {
   private particles: SparkleParticle[] = [];
   private env: Environment;
 
-  private readonly thoraxInst: THREE.InstancedMesh;
-  private readonly tailInst: THREE.InstancedMesh;
-  private readonly wingInst: THREE.InstancedMesh;
+  private glbTemplate: THREE.Object3D | null = null;
+  private readonly modelRoot = new THREE.Group();
+  private readonly fallbackRoot = new THREE.Group();
+
   private readonly ringInst: THREE.InstancedMesh;
   private readonly sparkInst: THREE.InstancedMesh;
 
   private readonly dummy = new THREE.Object3D();
-  private readonly wingDummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
   private readonly tmpDir = new THREE.Vector3();
   private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -64,75 +73,93 @@ export class DragonflyManager {
   constructor(env: Environment) {
     this.env = env;
 
-    const bodyMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      roughness: 0.22,
-      metalness: 0.35,
-      clearcoat: 1.0,
-      iridescence: 0.85,
-      iridescenceIOR: 1.6,
-    });
-
-    const thoraxGeo = new THREE.SphereGeometry(0.1, 8, 6);
-    thoraxGeo.scale(1.0, 0.88, 1.45);
-    this.thoraxInst = new THREE.InstancedMesh(thoraxGeo, bodyMat, MAX_BUGS);
-    this.thoraxInst.frustumCulled = false;
-
-    const tailGeo = new THREE.CylinderGeometry(0.025, 0.045, 0.5, 6);
-    tailGeo.rotateX(Math.PI / 2);
-    tailGeo.translate(0, 0, -0.32);
-    this.tailInst = new THREE.InstancedMesh(tailGeo, bodyMat, MAX_BUGS);
-    this.tailInst.frustumCulled = false;
-
-    // Photorealistic Nano Banana macro dragonfly wing texture (hexagonal venation + iridescence!)
-    const wingTex = new THREE.TextureLoader().load('./assets/dragonfly-wing.jpg');
-    wingTex.colorSpace = THREE.SRGBColorSpace;
-    wingTex.anisotropy = 4;
-
-    const wingGeo = new THREE.PlaneGeometry(0.54, 0.25);
-    wingGeo.rotateX(-Math.PI / 2);
-    const wingMat = new THREE.MeshPhysicalMaterial({
-      map: wingTex,
-      alphaMap: wingTex,
-      color: 0xffffff,
-      transparent: true,
-      alphaTest: 0.07,
-      opacity: 0.92,
-      roughness: 0.12,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      iridescence: 1.0,
-      iridescenceIOR: 1.5,
-    });
-    this.wingInst = new THREE.InstancedMesh(wingGeo, wingMat, MAX_BUGS * 4);
-    this.wingInst.frustumCulled = false;
-
-    const ringGeo = new THREE.RingGeometry(0.95, 1.0, 28);
+    const ringGeo = new THREE.RingGeometry(0.92, 1.0, 32);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.44,
       side: THREE.DoubleSide,
     });
     this.ringInst = new THREE.InstancedMesh(ringGeo, ringMat, MAX_BUGS);
     this.ringInst.frustumCulled = false;
 
-    const sparkGeo = new THREE.OctahedronGeometry(0.085, 0);
-    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sparkGeo = new THREE.OctahedronGeometry(0.075, 0);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     this.sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
     this.sparkInst.frustumCulled = false;
 
-    this.group.add(
-      this.thoraxInst,
-      this.tailInst,
-      this.wingInst,
-      this.ringInst,
-      this.sparkInst,
-    );
-
+    this.group.add(this.modelRoot, this.fallbackRoot, this.ringInst, this.sparkInst);
     this.spawnInitialPopulation();
-    this.syncInstances(0, new THREE.Vector3(0, 0, 5.5));
+  }
+
+  public attachDragonflyGLB(gltf: GLTF): void {
+    this.glbTemplate = gltf.scene;
+    for (const d of this.dragonflies) {
+      if (!d.modelGroup) {
+        this.mountGlbOnDragonfly(d);
+      }
+    }
+  }
+
+  private mountGlbOnDragonfly(d: DragonflyInstance): void {
+    if (!this.glbTemplate) return;
+    const g = this.glbTemplate.clone(true);
+    g.scale.setScalar(1.38);
+
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: d.species.bodyColor,
+      emissive: d.species.iridescent ? d.species.accentColor : 0x000000,
+      emissiveIntensity: d.species.id === 'pelangi' ? 1.15 : d.species.iridescent ? 0.35 : 0.0,
+      roughness: 0.2,
+      metalness: 0.58,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      iridescence: d.species.iridescent ? 1.0 : 0.72,
+      iridescenceIOR: 1.6,
+    });
+
+    const wingMat = new THREE.MeshPhysicalMaterial({
+      color: d.species.wingColor,
+      transparent: true,
+      opacity: 0.86,
+      roughness: 0.1,
+      metalness: 0.15,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      iridescence: 1.0,
+      iridescenceIOR: 1.5,
+      emissive: d.species.id === 'pelangi' ? d.species.accentColor : 0x000000,
+      emissiveIntensity: d.species.id === 'pelangi' ? 0.65 : 0.0,
+    });
+
+    const wings: THREE.Object3D[] = [];
+    g.traverse((obj) => {
+      if (obj.name.startsWith('ForeWing') || obj.name.startsWith('HindWing')) {
+        wings.push(obj);
+      }
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.castShadow = true;
+        if (mesh.name.includes('Body')) {
+          mesh.material = bodyMat;
+        } else if (mesh.name.includes('Wing')) {
+          // Copy original RGBA venation map from Blender-exported wing material!
+          const orig = mesh.material as THREE.MeshStandardMaterial;
+          if (orig.map) {
+            wingMat.map = orig.map;
+            wingMat.alphaMap = null;
+          }
+          mesh.material = wingMat;
+        }
+      }
+    });
+
+    d.modelGroup = g as THREE.Group;
+    d.wings = wings;
+    d.bodyMat = bodyMat;
+    d.wingMat = wingMat;
+    this.modelRoot.add(g);
   }
 
   private spawnInitialPopulation(): void {
@@ -143,6 +170,9 @@ export class DragonflyManager {
   }
 
   public reset(): void {
+    for (const d of this.dragonflies) {
+      if (d.modelGroup) this.modelRoot.remove(d.modelGroup);
+    }
     this.dragonflies = [];
     this.particles = [];
     this.unguSpawned = false;
@@ -155,7 +185,7 @@ export class DragonflyManager {
     const species = SPECIES_MAP[speciesId];
     const homePos = this.pickHabitatSpot(speciesId);
 
-    this.dragonflies.push({
+    const inst: DragonflyInstance = {
       species,
       position: homePos.clone(),
       yaw: Math.random() * Math.PI * 2,
@@ -167,20 +197,27 @@ export class DragonflyManager {
       wingPhase: Math.random() * Math.PI * 2,
       alertLevel: 0,
       zigPhase: Math.random() * Math.PI * 2,
-    });
+      modelGroup: null,
+      wings: [],
+      bodyMat: null,
+      wingMat: null,
+    };
+
+    if (this.glbTemplate) this.mountGlbOnDragonfly(inst);
+    this.dragonflies.push(inst);
   }
 
   private pickHabitatSpot(id: SpeciesId): THREE.Vector3 {
     if (id === 'merah' && this.env.flowerPerches.length > 0) {
       const p = this.env.flowerPerches[Math.floor(Math.random() * this.env.flowerPerches.length)];
-      return new THREE.Vector3(p.x, p.y + 0.14, p.z);
+      return new THREE.Vector3(p.x, p.y + 0.16, p.z);
     }
     if ((id === 'biru' || id === 'pelangi') && this.env.lotusPerches.length > 0) {
       const a = Math.random() * Math.PI * 2;
-      const r = POND_RADIUS - 0.55 + Math.random() * 0.9;
+      const r = POND_RADIUS - 0.65 + Math.random() * 0.9;
       return new THREE.Vector3(
         POND_CENTER.x + Math.cos(a) * r,
-        id === 'pelangi' ? 1.15 : 0.85,
+        id === 'pelangi' ? 1.18 : 0.86,
         POND_CENTER.z + Math.sin(a) * r,
       );
     }
@@ -192,7 +229,7 @@ export class DragonflyManager {
     }
     const a = Math.random() * Math.PI * 2;
     const r = 4.5 + Math.random() * (WORLD_RADIUS - 8);
-    return new THREE.Vector3(Math.cos(a) * r, 1.15 + Math.random() * 0.45, Math.sin(a) * r);
+    return new THREE.Vector3(Math.cos(a) * r, 1.2 + Math.random() * 0.45, Math.sin(a) * r);
   }
 
   public getActiveCount(): number {
@@ -226,12 +263,12 @@ export class DragonflyManager {
   }
 
   public spawnBurst(pos: THREE.Vector3, colorHex: number, isRainbow: boolean): void {
-    const count = isRainbow ? 20 : 12;
+    const count = isRainbow ? 26 : 14;
     const rainbowPalette = [0xec4899, 0xf59e0b, 0x2dd4bf, 0x818cf8, 0xfef08a];
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= MAX_SPARKS) this.particles.shift();
       const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
-      const spd = 2.0 + Math.random() * 3.5;
+      const spd = 2.1 + Math.random() * 3.6;
       this.particles.push({
         position: pos.clone(),
         velocity: new THREE.Vector3(
@@ -239,7 +276,7 @@ export class DragonflyManager {
           1.8 + Math.random() * 2.8,
           Math.sin(angle) * spd,
         ),
-        color: new THREE.Color(isRainbow ? rainbowPalette[i % rainbowPalette.length] : colorHex),
+        color: new THREE.Color(isRainbow ? rainbowPalette[i % rainbowPalette.length] : colorHex).multiplyScalar(1.6),
         life: 0,
         maxLife: 0.55 + Math.random() * 0.35,
       });
@@ -266,12 +303,7 @@ export class DragonflyManager {
 
     if (!closest) return null;
 
-    this.spawnBurst(
-      closest.position,
-      closest.species.bodyColor,
-      closest.species.id === 'pelangi',
-    );
-
+    this.spawnBurst(closest.position, closest.species.bodyColor, closest.species.id === 'pelangi');
     closest.state = 'respawn';
     closest.timer = closest.species.id === 'pelangi' ? 18 : 5 + Math.random() * 4;
     return closest.species;
@@ -286,6 +318,7 @@ export class DragonflyManager {
     combo: number,
     onSpecialSpawn?: (message: string, isRainbow: boolean) => void,
     onStartle?: () => void,
+    onSkimPond?: (x: number, z: number) => void,
   ): void {
     if (!this.unguSpawned && dayProgress >= 0.36) {
       this.unguSpawned = true;
@@ -314,13 +347,10 @@ export class DragonflyManager {
         continue;
       }
 
-      const flutterRate = d.state === 'perched' ? 6 : 44;
+      const flutterRate = d.state === 'perched' ? 6 : 42;
       d.wingPhase += dt * flutterRate;
 
-      const distPlayer = Math.hypot(
-        d.position.x - playerPos.x,
-        d.position.z - playerPos.z,
-      );
+      const distPlayer = Math.hypot(d.position.x - playerPos.x, d.position.z - playerPos.z);
       const effectiveRadius = d.species.awarenessRadius * playerNoise;
 
       if (d.state !== 'fleeing') {
@@ -335,7 +365,7 @@ export class DragonflyManager {
             const len = Math.hypot(awayX, awayZ) || 1;
             d.velocity.set(
               (awayX / len) * d.species.fleeSpeed,
-              1.6,
+              1.5,
               (awayZ / len) * d.species.fleeSpeed,
             );
             onStartle?.();
@@ -358,76 +388,53 @@ export class DragonflyManager {
         d.zigPhase += dt * (d.species.id === 'kuning' ? 6.5 : 2.6);
 
         if (d.species.id === 'biru' || d.species.id === 'pelangi') {
-          const orbitSpeed = d.species.id === 'pelangi' ? 0.62 : 0.48;
-          const a = elapsedTime * orbitSpeed + d.zigPhase * 0.2;
-          const r = POND_RADIUS - 0.35 + Math.sin(elapsedTime * 1.3 + d.zigPhase) * 0.7;
+          const orbitSpeed = d.species.id === 'pelangi' ? 0.95 : 0.7;
+          const a = elapsedTime * orbitSpeed + d.zigPhase * 0.1;
+          const r = POND_RADIUS - 0.8 + Math.sin(elapsedTime * 1.4 + d.zigPhase) * 0.9;
           d.targetPos.set(
             POND_CENTER.x + Math.cos(a) * r,
-            (d.species.id === 'pelangi' ? 1.15 : 0.9) + Math.sin(elapsedTime * 2.4) * 0.16,
+            0.78 + Math.sin(elapsedTime * 2.5 + d.zigPhase) * 0.28,
             POND_CENTER.z + Math.sin(a) * r,
           );
-        } else if (d.species.id === 'kuning') {
-          if (d.position.distanceTo(d.targetPos) < 1.2 || d.timer <= 0) {
-            d.targetPos.copy(this.pickHabitatSpot('kuning'));
-            d.timer = 2.2 + Math.random() * 1.5;
+          if (d.position.y < 0.62 && Math.random() < dt * 1.2) {
+            onSkimPond?.(d.position.x, d.position.z);
           }
-        } else if (d.position.distanceTo(d.targetPos) < 0.75 || d.timer <= 0) {
+        } else if (d.timer <= 0) {
           if (d.species.id === 'merah' || d.species.id === 'hijau') {
-            d.homePos.copy(d.targetPos);
+            d.homePos.copy(this.pickHabitatSpot(d.species.id));
+            d.targetPos.copy(d.homePos);
             d.state = 'perched';
-            d.timer = 4.0 + Math.random() * 3.5;
+            d.timer = 2.8 + Math.random() * 3.0;
           } else {
             d.targetPos.copy(this.pickHabitatSpot(d.species.id));
-            d.timer = 2.6 + Math.random() * 2.2;
+            d.timer = 2.2 + Math.random() * 2.0;
           }
         }
 
         this.tmpDir.subVectors(d.targetPos, d.position);
         const dist = this.tmpDir.length();
-        if (dist > 0.05) {
-          this.tmpDir.divideScalar(dist);
-          const cruiseSpeed =
-            d.species.id === 'kuning'
-              ? 4.2
-              : d.species.id === 'ungu'
-                ? 3.8
-                : d.species.id === 'pelangi'
-                  ? 3.1
-                  : 2.3;
-          if (d.species.id === 'kuning') {
-            const perpX = -this.tmpDir.z;
-            const perpZ = this.tmpDir.x;
-            const zig = Math.sin(d.zigPhase) * 1.7;
-            d.position.x += (this.tmpDir.x * cruiseSpeed + perpX * zig) * dt;
-            d.position.z += (this.tmpDir.z * cruiseSpeed + perpZ * zig) * dt;
-          } else {
-            d.position.x += this.tmpDir.x * cruiseSpeed * dt;
-            d.position.z += this.tmpDir.z * cruiseSpeed * dt;
-          }
-          d.position.y = THREE.MathUtils.lerp(d.position.y, d.targetPos.y, dt * 3.5);
+        if (dist > 0.1) {
+          this.tmpDir.normalize();
+          const speed = d.species.id === 'kuning' ? 3.8 : d.species.id === 'ungu' ? 4.1 : 2.5;
+          d.position.addScaledVector(this.tmpDir, Math.min(dist, speed * dt));
           d.yaw = Math.atan2(this.tmpDir.x, this.tmpDir.z);
+        }
+        if (d.species.id === 'kuning') {
+          d.position.x += Math.sin(d.zigPhase) * dt * 1.2;
         }
       } else if (d.state === 'fleeing') {
         d.timer -= dt;
         d.position.addScaledVector(d.velocity, dt);
-        d.velocity.y = THREE.MathUtils.lerp(d.velocity.y, 0.2, dt * 2.5);
+        d.velocity.multiplyScalar(0.985);
         d.yaw = Math.atan2(d.velocity.x, d.velocity.z);
-
-        const r = Math.hypot(d.position.x, d.position.z);
-        if (r > WORLD_RADIUS - 1.5) {
-          d.velocity.x *= -0.7;
-          d.velocity.z *= -0.7;
-        }
-        if (d.timer <= 0) {
-          d.state = 'patrol';
-          d.alertLevel = 0;
-          d.targetPos.copy(this.pickHabitatSpot(d.species.id));
+        if (d.timer <= 0 || Math.hypot(d.position.x, d.position.z) > WORLD_RADIUS + 4) {
+          d.state = 'respawn';
           d.timer = 2.8;
         }
       }
     }
 
-    // Update catch sparkle particles
+    // Update burst sparkles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += dt;
@@ -435,117 +442,74 @@ export class DragonflyManager {
         this.particles.splice(i, 1);
         continue;
       }
-      p.velocity.y -= 6.5 * dt;
+      p.velocity.y -= 5.8 * dt;
       p.position.addScaledVector(p.velocity, dt);
     }
 
-    this.syncInstances(elapsedTime, playerPos);
+    this.syncVisuals(elapsedTime, playerPos);
   }
 
-  private syncInstances(elapsedTime: number, playerPos: THREE.Vector3): void {
-    const count = this.dragonflies.length;
-    this.thoraxInst.count = count;
-    this.tailInst.count = count;
-    this.wingInst.count = count * 4;
-    this.ringInst.count = count;
-
-    for (let i = 0; i < count; i++) {
+  private syncVisuals(elapsedTime: number, playerPos: THREE.Vector3): void {
+    for (let i = 0; i < MAX_BUGS; i++) {
       const d = this.dragonflies[i];
-      if (d.state === 'respawn') {
-        this.thoraxInst.setMatrixAt(i, this.zeroMatrix);
-        this.tailInst.setMatrixAt(i, this.zeroMatrix);
+      if (!d || d.state === 'respawn') {
         this.ringInst.setMatrixAt(i, this.zeroMatrix);
-        for (let w = 0; w < 4; w++) {
-          this.wingInst.setMatrixAt(i * 4 + w, this.zeroMatrix);
-        }
+        if (d?.modelGroup) d.modelGroup.visible = false;
         continue;
       }
 
-      // Body & tail transform
-      this.dummy.position.copy(d.position);
-      this.dummy.rotation.set(0, d.yaw, 0);
-      this.dummy.scale.setScalar(d.species.id === 'pelangi' ? 1.25 : 1.0);
-      this.dummy.updateMatrix();
-      this.thoraxInst.setMatrixAt(i, this.dummy.matrix);
-      this.tailInst.setMatrixAt(i, this.dummy.matrix);
+      if (d.modelGroup) {
+        d.modelGroup.visible = true;
+        d.modelGroup.position.copy(d.position);
+        d.modelGroup.rotation.set(0, d.yaw, Math.sin(elapsedTime * 2.5 + d.zigPhase) * 0.08);
 
-      // Species color (rainbow shifts HSL continuously with HDR boost for selective bloom!)
-      if (d.species.id === 'pelangi') {
-        this.tmpColor.setHSL((elapsedTime * 0.32) % 1, 0.92, 0.62).multiplyScalar(1.65);
-      } else {
-        this.tmpColor.setHex(d.species.bodyColor);
-      }
-      this.thoraxInst.setColorAt(i, this.tmpColor);
-      this.tailInst.setColorAt(i, this.tmpColor);
+        // Animate 4 independent corrugated wings at 42 Hz with realistic counter-phase flap!
+        const flapFore = Math.sin(d.wingPhase) * 0.56;
+        const flapHind = Math.sin(d.wingPhase + 1.1) * 0.56;
+        for (const w of d.wings) {
+          const isLeft = w.name.endsWith('L');
+          const isFore = w.name.startsWith('Fore');
+          const ang = isFore ? flapFore : flapHind;
+          w.rotation.z = isLeft ? -ang : ang;
+        }
 
-      // 4 Wings in local bug space transformed by body matrix (root attached cleanly to thorax!)
-      const flap = Math.sin(d.wingPhase) * (d.state === 'perched' ? 0.08 : 0.48);
-      const wingSpecs: [number, number, number, number][] = [
-        [-0.27, 0.05, flap, -1],
-        [0.27, 0.05, -flap, 1],
-        [-0.25, -0.07, -flap * 0.85, -1],
-        [0.25, -0.07, flap * 0.85, 1],
-      ];
-
-      this.tmpColor.setHex(d.species.wingColor);
-      if (d.species.id === 'pelangi') {
-        this.tmpColor.setHSL((elapsedTime * 0.45 + 0.3) % 1, 0.9, 0.78).multiplyScalar(1.85);
+        // Dynamic rainbow iridescence hue shift on Capung Pelangi
+        if (d.species.id === 'pelangi' && d.bodyMat) {
+          const hue = (elapsedTime * 0.25 + i * 0.1) % 1;
+          d.bodyMat.color.setHSL(hue, 0.92, 0.55);
+          d.bodyMat.emissive.setHSL((hue + 0.15) % 1, 1.0, 0.5);
+        }
       }
 
-      for (let w = 0; w < 4; w++) {
-        const [wx, wz, rotZ, dirX] = wingSpecs[w];
-        this.wingDummy.position.set(wx, 0.04, wz);
-        this.wingDummy.rotation.set(0, 0, rotZ);
-        this.wingDummy.scale.set(dirX, 1, 1);
-        this.wingDummy.updateMatrix();
-        this.wingDummy.matrix.premultiply(this.dummy.matrix);
-        this.wingInst.setMatrixAt(i * 4 + w, this.wingDummy.matrix);
-        this.wingInst.setColorAt(i * 4 + w, this.tmpColor);
-      }
-
-      // Ground awareness ring (visible only when player is near & bug isn't fleeing)
-      const distPlayer = Math.hypot(
-        d.position.x - playerPos.x,
-        d.position.z - playerPos.z,
-      );
-      if (d.state !== 'fleeing' && distPlayer < d.species.awarenessRadius * 1.65) {
-        const ringY = Math.max(0.05, getTerrainHeight(d.position.x, d.position.z) + 0.06);
-        this.dummy.position.set(d.position.x, ringY, d.position.z);
+      // Ground awareness ring shown subtly when player is nearby
+      const dist = Math.hypot(d.position.x - playerPos.x, d.position.z - playerPos.z);
+      if (dist < 9.5) {
+        const gy = Math.max(0.05, getTerrainHeight(d.position.x, d.position.z) + 0.06);
+        this.dummy.position.set(d.position.x, gy, d.position.z);
         this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.setScalar(d.species.awarenessRadius);
+        const r = 0.55 + d.alertLevel * 0.65;
+        this.dummy.scale.set(r, 1, r);
         this.dummy.updateMatrix();
         this.ringInst.setMatrixAt(i, this.dummy.matrix);
-
-        if (d.alertLevel > 0.6) {
-          this.tmpColor.setHex(0xef4444);
-        } else if (d.alertLevel > 0.25) {
-          this.tmpColor.setHex(0xf59e0b);
-        } else {
-          this.tmpColor.setHex(0x5eead4);
-        }
+        this.tmpColor.setHex(d.alertLevel > 0.6 ? 0xf97316 : d.alertLevel > 0.25 ? 0xfacc15 : 0x2dd4bf);
         this.ringInst.setColorAt(i, this.tmpColor);
       } else {
         this.ringInst.setMatrixAt(i, this.zeroMatrix);
       }
     }
-
-    this.thoraxInst.instanceMatrix.needsUpdate = true;
-    this.tailInst.instanceMatrix.needsUpdate = true;
-    this.wingInst.instanceMatrix.needsUpdate = true;
     this.ringInst.instanceMatrix.needsUpdate = true;
-    if (this.thoraxInst.instanceColor) this.thoraxInst.instanceColor.needsUpdate = true;
-    if (this.tailInst.instanceColor) this.tailInst.instanceColor.needsUpdate = true;
-    if (this.wingInst.instanceColor) this.wingInst.instanceColor.needsUpdate = true;
     if (this.ringInst.instanceColor) this.ringInst.instanceColor.needsUpdate = true;
 
-    // Sparkles
-    this.sparkInst.count = this.particles.length;
-    for (let i = 0; i < this.particles.length; i++) {
+    for (let i = 0; i < MAX_SPARKS; i++) {
       const p = this.particles[i];
-      const fade = 1 - p.life / p.maxLife;
+      if (!p) {
+        this.sparkInst.setMatrixAt(i, this.zeroMatrix);
+        continue;
+      }
+      const s = 1 - p.life / p.maxLife;
       this.dummy.position.copy(p.position);
-      this.dummy.rotation.set(p.life * 8, p.life * 6, 0);
-      this.dummy.scale.setScalar(Math.max(0.01, fade * 1.2));
+      this.dummy.rotation.set(elapsedTime * 5 + i, elapsedTime * 3, 0);
+      this.dummy.scale.setScalar(s * 1.15);
       this.dummy.updateMatrix();
       this.sparkInst.setMatrixAt(i, this.dummy.matrix);
       this.sparkInst.setColorAt(i, p.color);

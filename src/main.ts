@@ -24,10 +24,20 @@ const elSapDrops = document.getElementById('hud-sap-drops')!;
 const elBookGrid = document.getElementById('book-grid')!;
 
 const elDbgFps = document.getElementById('dbg-fps')!;
+const elDbgQuality = document.getElementById('dbg-quality')!;
+const elDbgModels = document.getElementById('dbg-models')!;
 const elDbgCalls = document.getElementById('dbg-calls')!;
 const elDbgTris = document.getElementById('dbg-tris')!;
 const elDbgDpr = document.getElementById('dbg-dpr')!;
 const elDbgBugs = document.getElementById('dbg-bugs')!;
+const elQualityLabel = document.getElementById('hud-quality-label')!;
+
+const QUALITY_LABELS = {
+  ultra: 'Ultra',
+  high: 'Tinggi',
+  medium: 'Imbang',
+  low: 'Hemat',
+} as const;
 
 let bookOpen = false;
 let lastSnapshot: HudSnapshot | null = null;
@@ -114,8 +124,11 @@ function renderHud(snap: HudSnapshot): void {
     actionPrompt.classList.add('hidden');
   }
 
-  // Debug info
+  // Debug info & quality label
+  elQualityLabel.textContent = QUALITY_LABELS[snap.quality];
   elDbgFps.textContent = String(snap.fps);
+  elDbgQuality.textContent = snap.quality;
+  elDbgModels.textContent = String(snap.loadedModels);
   elDbgCalls.textContent = String(snap.drawCalls);
   elDbgTris.textContent = snap.triangles.toLocaleString('id-ID');
   elDbgDpr.textContent = snap.dpr.toFixed(2);
@@ -162,6 +175,12 @@ document.getElementById('btn-start')!.addEventListener('click', () => {
   hud.classList.remove('hidden');
   engine.start();
   showToast('Mengendaplah pelan [C/Ctrl] untuk mendekati capung!');
+});
+
+document.getElementById('btn-quality')!.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  const next = engine.cycleQuality();
+  elQualityLabel.textContent = QUALITY_LABELS[next];
 });
 
 document.getElementById('btn-book')!.addEventListener('click', (e) => {

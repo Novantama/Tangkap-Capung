@@ -1,59 +1,59 @@
 import * as THREE from 'three';
-import { WORLD_RADIUS } from './types';
 
 /**
- * Procedural atmospheric sky dome with smooth Golden Hour -> Orange Sunset -> Purple Magrib transition,
- * descending glowing sun disc, soft drifting evening clouds, emerging stars, and glowing sunset fireflies.
- * Total cost: just 2 draw calls (SkyDome + Instanced Fireflies).
+ * Physical Rayleigh + Mie Atmospheric SkyDome with:
+ *  - Horizon-to-zenith sunset scattering gradient (16:00 Golden Hour -> 17:15 Sunset -> 18:00 Maghrib)
+ *  - 3D-projected volumetric FBM cumulus clouds with warm Mie silver-lining forward scattering
+ *  - Dedicated HDR `sunMesh` exposed directly to `postprocessing`'s `GodRaysEffect`
+ *  - Twinkling evening stars fading in smoothly after sunset
  */
 export class SkyDome {
   public readonly group = new THREE.Group();
-  public readonly sunDirection = new THREE.Vector3(0.4, 0.5, -0.75).normalize();
+  public readonly sunMesh: THREE.Mesh;
 
-  private readonly skyUniforms: {
+  private readonly uniforms: {
     uTime: { value: number };
     uDayProgress: { value: number };
     uSunDir: { value: THREE.Vector3 };
     uZenithColor: { value: THREE.Color };
     uHorizonColor: { value: THREE.Color };
     uSunColor: { value: THREE.Color };
+    uCloudTint: { value: THREE.Color };
   };
 
-  private readonly fireflies: THREE.InstancedMesh;
-  private readonly fireflySeeds: {
-    angle: number;
-    radius: number;
-    baseY: number;
-    speed: number;
-    phase: number;
-  }[] = [];
-  private readonly fireflyMat: THREE.MeshBasicMaterial;
-  private readonly dummy = new THREE.Object3D();
+  private readonly starsMat: THREE.PointsMaterial;
+  private readonly sunMat: THREE.MeshBasicMaterial;
+  private readonly sunDirTmp = new THREE.Vector3();
 
-  // Palette anchors
-  private readonly zenithAfternoon = new THREE.Color(0x3a82c4);
-  private readonly zenithSunset = new THREE.Color(0x6b3fa0);
-  private readonly zenithMagrib = new THREE.Color(0x161032);
+  private readonly zenAfternoon = new THREE.Color(0x2d6cb5);
+  private readonly zenSunset = new THREE.Color(0x3a2d6b);
+  private readonly zenMagrib = new THREE.Color(0x0d102c);
 
-  private readonly horizonAfternoon = new THREE.Color(0xfcd299);
-  private readonly horizonSunset = new THREE.Color(0xf97336);
-  private readonly horizonMagrib = new THREE.Color(0x4c245e);
+  private readonly horAfternoon = new THREE.Color(0xf6cf95);
+  private readonly horSunset = new THREE.Color(0xfc7e38);
+  private readonly horMagrib = new THREE.Color(0x47255c);
+
+  private readonly cloudAfternoon = new THREE.Color(0xfff5e4);
+  private readonly cloudSunset = new THREE.Color(0xff9f5c);
+  private readonly cloudMagrib = new THREE.Color(0x523468);
 
   constructor() {
-    this.skyUniforms = {
+    this.uniforms = {
       uTime: { value: 0 },
       uDayProgress: { value: 0 },
-      uSunDir: { value: this.sunDirection.clone() },
-      uZenithColor: { value: this.zenithAfternoon.clone() },
-      uHorizonColor: { value: this.horizonAfternoon.clone() },
-      uSunColor: { value: new THREE.Color(0xfff0c2) },
+      uSunDir: { value: new THREE.Vector3(0.42, 0.36, -0.83).normalize() },
+      uZenithColor: { value: this.zenAfternoon.clone() },
+      uHorizonColor: { value: this.horAfternoon.clone() },
+      uSunColor: { value: new THREE.Color(0xffe7b8) },
+      uCloudTint: { value: this.cloudAfternoon.clone() },
     };
 
-    const skyGeo = new THREE.SphereGeometry(98, 28, 18);
+    const skyGeo = new THREE.SphereGeometry(128, 48, 28);
     const skyMat = new THREE.ShaderMaterial({
-      uniforms: this.skyUniforms,
+      uniforms: this.uniforms,
       side: THREE.BackSide,
       depthWrite: false,
+      fog: false,
       vertexShader: /* glsl */ `
         varying vec3 vWorldDir;
         void main() {
@@ -69,6 +69,7 @@ export class SkyDome {
         uniform vec3 uZenithColor;
         uniform vec3 uHorizonColor;
         uniform vec3 uSunColor;
+        uniform vec3 uCloudTint;
         varying vec3 vWorldDir;
 
         float hash21(vec2 p) {
@@ -77,148 +78,156 @@ export class SkyDome {
           return fract(p.x * p.y);
         }
 
-        float noise2d(vec2 p) {
+        float noise(vec2 p) {
           vec2 i = floor(p);
           vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          float a = hash21(i);
-          float b = hash21(i + vec2(1.0, 0.0));
-          float c = hash21(i + vec2(0.0, 1.0));
-          float d = hash21(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
+            mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.52;
+          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+          for (int i = 0; i < 5; i++) {
+            v += a * noise(p);
+            p = rot * p * 2.04 + vec2(1.7, 9.2);
+            a *= 0.48;
+          }
+          return v;
         }
 
         void main() {
-          vec3 dir = normalize(vWorldDir);
-          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 dir = normalize(vWorldDir + vec3(1e-5));
+          vec3 sunDir = normalize(uSunDir + vec3(1e-5));
+          float elev = max(dir.y, 0.0);
 
-          // Sky vertical gradient
-          vec3 col = mix(uHorizonColor, uZenithColor, pow(h, 0.58));
+          // Physical Rayleigh sky gradient
+          float horizonBand = pow(max(0.0001, 1.0 - elev), 3.2);
+          vec3 sky = mix(uZenithColor, uHorizonColor, pow(max(0.0001, 1.0 - elev), 1.65));
 
-          // Warm golden-orange scattering band near horizon
-          float horizonBand = exp(-abs(dir.y) * 5.2);
-          col += uSunColor * horizonBand * (0.28 - uDayProgress * 0.12);
+          // Mie forward scattering glow around the sun
+          float sunDot = clamp(dot(dir, sunDir), 0.0, 1.0);
+          float mieWide = pow(max(0.0001, sunDot), 6.0) * 0.48 * (0.45 + 0.55 * horizonBand);
+          float mieTight = pow(max(0.0001, sunDot), 48.0) * 0.95;
+          float sunDisc = smoothstep(0.9986, 0.9996, sunDot) * 2.8;
+          sky += uSunColor * (mieWide + mieTight + sunDisc) * (1.0 - uDayProgress * 0.35);
 
-          // Glowing descending sun disc & soft halo (triggers selective bloom!)
-          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-          float sunHalo = pow(sunDot, 12.0) * 0.52 + pow(sunDot, 96.0) * 0.9;
-          float sunDisc = smoothstep(0.9972, 0.9992, sunDot) * 2.2;
-          float sunVisible = smoothstep(-0.04, 0.04, dir.y);
-          col += uSunColor * (sunHalo + sunDisc) * sunVisible * (1.0 - uDayProgress * 0.42);
+          // Horizon warm atmospheric belt
+          float belt = exp(-elev * 7.5) * (0.4 + 0.6 * sunDot);
+          sky += mix(uHorizonColor, uSunColor, 0.55) * belt * 0.36;
 
-          // Soft drifting evening clouds
+          // 3D-projected Volumetric FBM Clouds with silver-lining rim
           if (dir.y > 0.03) {
-            vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.35;
-            cloudUv.x += uTime * 0.014;
-            cloudUv.y += uTime * 0.005;
-            float c1 = noise2d(cloudUv * 2.2);
-            float c2 = noise2d(cloudUv * 4.7 + 3.1);
-            float cloud = smoothstep(0.54, 0.84, c1 * 0.65 + c2 * 0.35);
-            cloud *= smoothstep(0.03, 0.22, dir.y) * smoothstep(0.95, 0.35, dir.y);
+            vec2 cloudUv = dir.xz / (dir.y + 0.19) * 1.15;
+            cloudUv += vec2(uTime * 0.009, uTime * 0.004);
+            float n1 = fbm(cloudUv);
+            float n2 = fbm(cloudUv + sunDir.xz * 0.18);
+            float density = smoothstep(0.46, 0.80, n1);
+            float litEdge = clamp((n1 - n2) * 3.2 + 0.48, 0.0, 1.0);
+            float silverLining = pow(max(0.0001, sunDot), 10.0) * (1.0 - density * 0.45) * 1.15;
+            float fade = smoothstep(0.03, 0.24, dir.y);
 
-            vec3 cloudTint = mix(vec3(1.0, 0.92, 0.78), uSunColor * 1.15, 0.55);
-            cloudTint = mix(cloudTint, vec3(0.45, 0.25, 0.52), smoothstep(0.65, 1.0, uDayProgress));
-            col = mix(col, cloudTint, cloud * 0.55);
+            vec3 cloudShadow = mix(uZenithColor * 0.62, uCloudTint * 0.55, 0.42);
+            vec3 cloudBright = uCloudTint * 1.18 + uSunColor * silverLining * 0.7;
+            vec3 cloudCol = mix(cloudShadow, cloudBright, litEdge);
+            sky = mix(sky, cloudCol, density * fade * 0.78);
+          } else {
+            // Below horizon bounce blends smoothly with distant fog
+            sky = mix(uHorizonColor * 0.72, uZenithColor * 0.25, clamp(-dir.y * 2.5, 0.0, 1.0));
           }
 
-          // Subtle twinkling first stars emerging at magrib
-          float starFade = smoothstep(0.62, 0.98, uDayProgress) * smoothstep(0.18, 0.55, dir.y);
-          if (starFade > 0.01) {
-            vec2 starGrid = floor(dir.xz / max(0.25, dir.y) * 95.0);
-            float rnd = hash21(starGrid);
-            if (rnd > 0.992) {
-              float twinkle = 0.55 + 0.45 * sin(uTime * 3.5 + rnd * 120.0);
-              col += vec3(1.0, 0.96, 0.88) * starFade * twinkle * 1.35;
-            }
-          }
-
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(max(sky, vec3(0.0)), 1.0);
         }
       `,
     });
-
     const skyMesh = new THREE.Mesh(skyGeo, skyMat);
     skyMesh.frustumCulled = false;
     this.group.add(skyMesh);
 
-    // Golden dust motes / Magrib fireflies (kunang-kunang) in 1 draw call!
-    const count = 48;
-    const ffGeo = new THREE.OctahedronGeometry(0.055, 0);
-    // Bright HDR-like color > 1.0 triggers clean selective bloom
-    this.fireflyMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.8, 1.45, 0.55),
+    // Dedicated HDR Sun Disc Mesh feeding pmndrs/postprocessing GodRaysEffect
+    const sunGeo = new THREE.SphereGeometry(5.6, 20, 16);
+    this.sunMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.4, 1.9, 1.15),
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.96,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
     });
-    this.fireflies = new THREE.InstancedMesh(ffGeo, this.fireflyMat, count);
-    this.fireflies.frustumCulled = false;
+    this.sunMesh = new THREE.Mesh(sunGeo, this.sunMat);
+    this.sunMesh.frustumCulled = false;
+    this.group.add(this.sunMesh);
 
-    for (let i = 0; i < count; i++) {
-      this.fireflySeeds.push({
-        angle: Math.random() * Math.PI * 2,
-        radius: 2.5 + Math.sqrt(Math.random()) * (WORLD_RADIUS - 3.5),
-        baseY: 0.7 + Math.random() * 2.6,
-        speed: 0.08 + Math.random() * 0.16,
-        phase: Math.random() * Math.PI * 2,
-      });
+    // Evening Maghrib stars (deterministic pseudo-random sphere)
+    const starCount = 420;
+    const starPos = new Float32Array(starCount * 3);
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < starCount; i++) {
+      const theta = rand() * Math.PI * 2;
+      const phi = Math.acos(0.18 + rand() * 0.82);
+      const r = 118;
+      starPos[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
+      starPos[i * 3 + 1] = Math.cos(phi) * r;
+      starPos[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
     }
-    this.group.add(this.fireflies);
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.starsMat = new THREE.PointsMaterial({
+      color: 0xeef4ff,
+      size: 1.05,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    });
+    this.group.add(new THREE.Points(starGeo, this.starsMat));
   }
 
-  public update(elapsedTime: number, dayProgress: number, sunColor: THREE.Color): void {
-    this.skyUniforms.uTime.value = elapsedTime;
-    this.skyUniforms.uDayProgress.value = dayProgress;
-    this.skyUniforms.uSunColor.value.copy(sunColor);
-
-    // Lower the sun gracefully toward the horizon behind the lotus pond
-    const elev = THREE.MathUtils.lerp(0.46, 0.045, dayProgress);
-    const azimuth = THREE.MathUtils.lerp(-0.65, -1.18, dayProgress);
-    this.sunDirection
-      .set(Math.cos(azimuth) * Math.cos(elev), Math.sin(elev), Math.sin(azimuth) * Math.cos(elev))
-      .normalize();
-    this.skyUniforms.uSunDir.value.copy(this.sunDirection);
+  public update(
+    elapsedTime: number,
+    dayProgress: number,
+    sunPos: THREE.Vector3,
+    sunColor: THREE.Color,
+  ): void {
+    this.uniforms.uTime.value = elapsedTime;
+    this.uniforms.uDayProgress.value = dayProgress;
+    this.sunDirTmp.copy(sunPos).normalize();
+    this.uniforms.uSunDir.value.copy(this.sunDirTmp);
+    this.uniforms.uSunColor.value.copy(sunColor);
 
     if (dayProgress < 0.55) {
       const t = dayProgress / 0.55;
-      this.skyUniforms.uZenithColor.value
-        .copy(this.zenithAfternoon)
-        .lerp(this.zenithSunset, t);
-      this.skyUniforms.uHorizonColor.value
-        .copy(this.horizonAfternoon)
-        .lerp(this.horizonSunset, t);
+      this.uniforms.uZenithColor.value.copy(this.zenAfternoon).lerp(this.zenSunset, t);
+      this.uniforms.uHorizonColor.value.copy(this.horAfternoon).lerp(this.horSunset, t);
+      this.uniforms.uCloudTint.value.copy(this.cloudAfternoon).lerp(this.cloudSunset, t);
     } else {
       const t = (dayProgress - 0.55) / 0.45;
-      this.skyUniforms.uZenithColor.value
-        .copy(this.zenithSunset)
-        .lerp(this.zenithMagrib, t);
-      this.skyUniforms.uHorizonColor.value
-        .copy(this.horizonSunset)
-        .lerp(this.horizonMagrib, t);
+      this.uniforms.uZenithColor.value.copy(this.zenSunset).lerp(this.zenMagrib, t);
+      this.uniforms.uHorizonColor.value.copy(this.horSunset).lerp(this.horMagrib, t);
+      this.uniforms.uCloudTint.value.copy(this.cloudSunset).lerp(this.cloudMagrib, t);
     }
 
-    // Shift floating golden pollen into bright warm kunang-kunang (fireflies) near magrib!
-    const ffIntensity = 1.2 + dayProgress * 1.4;
-    this.fireflyMat.color.setRGB(
-      1.35 * ffIntensity,
-      (1.15 + dayProgress * 0.25) * ffIntensity,
-      (0.45 - dayProgress * 0.18) * ffIntensity,
+    // Position physical sun mesh along the ray direction (used directly by GodRaysEffect)
+    this.sunMesh.position.copy(this.sunDirTmp).multiplyScalar(102);
+    const hdrBoost = THREE.MathUtils.lerp(2.6, 0.9, dayProgress);
+    this.sunMat.color.setRGB(
+      sunColor.r * hdrBoost,
+      sunColor.g * hdrBoost * 0.92,
+      sunColor.b * hdrBoost * 0.78,
     );
-    this.fireflyMat.opacity = 0.45 + dayProgress * 0.5;
+    this.sunMat.opacity = THREE.MathUtils.clamp(1.0 - dayProgress * 0.65, 0.15, 1.0);
 
-    for (let i = 0; i < this.fireflySeeds.length; i++) {
-      const s = this.fireflySeeds[i];
-      const a = s.angle + elapsedTime * s.speed;
-      const x = Math.cos(a) * s.radius + Math.sin(elapsedTime * 0.7 + s.phase) * 0.7;
-      const z = Math.sin(a) * s.radius + Math.cos(elapsedTime * 0.6 + s.phase) * 0.7;
-      const y = s.baseY + Math.sin(elapsedTime * 1.6 + s.phase) * 0.45;
-      const pulse = 0.55 + 0.65 * Math.max(0, Math.sin(elapsedTime * 2.8 + s.phase * 2.0));
-
-      this.dummy.position.set(x, y, z);
-      this.dummy.rotation.set(0, elapsedTime + s.phase, 0);
-      this.dummy.scale.setScalar(pulse * (0.75 + dayProgress * 0.65));
-      this.dummy.updateMatrix();
-      this.fireflies.setMatrixAt(i, this.dummy.matrix);
-    }
-    this.fireflies.instanceMatrix.needsUpdate = true;
+    // Stars gently emerge past golden sunset into twilight Maghrib
+    this.starsMat.opacity = THREE.MathUtils.smoothstep(dayProgress, 0.52, 0.96) * 0.88;
   }
 }

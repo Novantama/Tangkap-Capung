@@ -3,23 +3,34 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 
-export type ModelSlot = 'child' | 'dragonfly' | 'jackfruit_tree' | 'pond_props';
+export type ModelSlot =
+  | 'child'
+  | 'dragonfly'
+  | 'kampung_hero_kit'
+  | 'island_tree_01'
+  | 'island_tree_02'
+  | 'tree_stump_01'
+  | 'rock_moss_set_01'
+  | 'boulder_01'
+  | 'modular_wooden_pier'
+  | 'wooden_bucket_01'
+  | 'wooden_lantern_01'
+  | 'shrub_01'
+  | 'shrub_02'
+  | 'fern_02'
+  | 'grass_medium_01'
+  | 'flower_gazania';
 
-export interface LoadedAssetBundle {
-  child?: GLTF;
-  dragonfly?: GLTF;
-  jackfruit_tree?: GLTF;
-  pond_props?: GLTF;
-}
+export type LoadedAssetBundle = Partial<Record<ModelSlot, GLTF>>;
 
 interface ModelManifest {
   models?: Partial<Record<ModelSlot, string>>;
 }
 
 /**
- * Fase 2 Blender 4.x Asset Loader (GLB + Draco + Basis Universal KTX2).
- * Reads `public/models/manifest.json` (zero 404 network noise!) and loads any
- * exported `.glb` models registered there, falling back cleanly to procedural meshes otherwise.
+ * Production Asset Loader (GLB/glTF + Draco + Basis Universal KTX2).
+ * Reads `public/models/manifest.json` and loads all registered hero GLBs
+ * and Poly Haven CC0 photogrammetry bundles in parallel with zero 404 noise.
  */
 export class AssetLoader {
   private readonly gltfLoader: GLTFLoader;
@@ -52,13 +63,13 @@ export class AssetLoader {
           if (!path) return;
           try {
             bundle[slot] = await this.gltfLoader.loadAsync(path);
-          } catch {
-            // Keep procedural fallback if an asset fails to load
+          } catch (err) {
+            console.warn(`[AssetLoader] Failed to load ${slot} from ${path}:`, err);
           }
         }),
       );
-    } catch {
-      // Manifest unavailable; keep procedural fallback
+    } catch (err) {
+      console.warn('[AssetLoader] Manifest unavailable:', err);
     }
     return bundle;
   }

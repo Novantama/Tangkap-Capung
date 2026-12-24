@@ -6,3 +6,4 @@ dist/
 !.vscode/extensions.json
 *.blend1
 *.blend2
+raw_assets/

@@ -2,6 +2,8 @@ export type SpeciesId = 'merah' | 'biru' | 'hijau' | 'kuning' | 'ungu' | 'pelang
 
 export type MovementStance = 'crouch' | 'walk' | 'run';
 
+export type GraphicsQuality = 'ultra' | 'high' | 'medium' | 'low';
+
 export interface SpeciesDefinition {
   id: SpeciesId;
   name: string;
@@ -146,7 +148,9 @@ export interface HudSnapshot {
   promptText: string | null;
   questText: string;
   portraitCam: boolean;
+  quality: GraphicsQuality;
   activeDragonflies: number;
+  loadedModels: number;
   fps: number;
   drawCalls: number;
   triangles: number;
