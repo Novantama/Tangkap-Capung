@@ -132,6 +132,12 @@ export class Player {
     this.sapTipMesh.scale.set(0.85, 0.85, 1.48);
     this.rig.stickPivot.add(this.sapTipMesh);
 
+    // Subtle dripping jackfruit sap bead hanging beneath the fresh tip (just like the kampung key art!)
+    const dripDrop = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.11, 7), this.sapTipMat);
+    dripDrop.rotation.x = Math.PI;
+    dripDrop.position.set(0, -0.095, 0.02);
+    this.sapTipMesh.add(dripDrop);
+
     this.sapThreadMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.01, 0.022, 0.45, 6),
       this.sapTipMat,

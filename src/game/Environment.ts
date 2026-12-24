@@ -3,7 +3,9 @@ import {
   createBambooTexture,
   createBananaLeafTexture,
   createBarkTextures,
+  createFernTexture,
   createLeafSprigTexture,
+  createTaroLeafTexture,
   createTerrainTextures,
 } from './ProceduralTextures';
 import {
@@ -99,6 +101,7 @@ export class Environment {
     this.buildJackfruitTree();
     this.buildVolumetricGodRays();
     this.buildBananaPalms();
+    this.buildKampungUnderstory();
     this.buildKampungBench();
     this.buildFlowerPatches();
     this.buildThornyBushes();
@@ -570,6 +573,82 @@ export class Environment {
     this.group.add(trunks, fronds);
   }
 
+  private buildKampungUnderstory(): void {
+    // Lush Indonesian kampung understory: giant Daun Keladi (Taro) & Pakis (Ferns) around pond & fence (2 draw calls!)
+    const taroGeo = new THREE.PlaneGeometry(1.15, 1.25);
+    taroGeo.translate(0, 0.62, 0);
+    const taroMat = new THREE.MeshStandardMaterial({
+      map: createTaroLeafTexture(),
+      alphaTest: 0.35,
+      roughness: 0.45,
+      side: THREE.DoubleSide,
+    });
+
+    const fernGeo = new THREE.PlaneGeometry(0.95, 1.05);
+    fernGeo.translate(0, 0.52, 0);
+    const fernMat = new THREE.MeshStandardMaterial({
+      map: createFernTexture(),
+      alphaTest: 0.35,
+      roughness: 0.55,
+      side: THREE.DoubleSide,
+    });
+
+    const taroClusters: [number, number][] = [
+      [12.2, -9.2],
+      [13.6, -7.0],
+      [10.8, -10.8],
+      [-13.8, -8.2],
+      [-14.6, -5.5],
+      [11.8, -1.2],
+      [-12.2, 4.5],
+    ];
+    const leavesPerCluster = 5;
+    const taroInst = new THREE.InstancedMesh(
+      taroGeo,
+      taroMat,
+      taroClusters.length * leavesPerCluster,
+    );
+
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    taroClusters.forEach(([cx, cz], ci) => {
+      const cy = getTerrainHeight(cx, cz);
+      for (let j = 0; j < leavesPerCluster; j++) {
+        const a = (j / leavesPerCluster) * Math.PI * 2 + ci * 0.7;
+        const r = 0.25 + (j % 2) * 0.22;
+        const s = 0.85 + (j % 3) * 0.22;
+        dummy.position.set(cx + Math.cos(a) * r, cy + 0.05, cz + Math.sin(a) * r);
+        dummy.rotation.set(0.55, a + Math.PI / 2, 0);
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        taroInst.setMatrixAt(idx++, dummy.matrix);
+      }
+    });
+
+    // Tropical ferns lining the muddy lotus pond bank & jackfruit tree roots
+    const fernCount = 46;
+    const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernCount);
+    for (let i = 0; i < fernCount; i++) {
+      const aroundPond = i < 30;
+      const a = (i / (aroundPond ? 30 : 16)) * Math.PI * 2 + i * 0.31;
+      const fx = aroundPond
+        ? POND_CENTER.x + Math.cos(a) * (POND_RADIUS + 0.85 + (i % 3) * 0.45)
+        : TREE_POS.x + Math.cos(a) * (2.6 + (i % 3) * 0.7);
+      const fz = aroundPond
+        ? POND_CENTER.z + Math.sin(a) * (POND_RADIUS + 0.85 + (i % 3) * 0.45)
+        : TREE_POS.z + Math.sin(a) * (2.6 + (i % 3) * 0.7);
+      const fy = getTerrainHeight(fx, fz);
+      const s = 0.65 + (i % 4) * 0.16;
+      dummy.position.set(fx, fy - 0.02, fz);
+      dummy.rotation.set(0.68, a + (i % 2) * 0.8, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      fernInst.setMatrixAt(i, dummy.matrix);
+    }
+
+    this.group.add(taroInst, fernInst);
+  }
+
   private buildKampungBench(): void {
     // Traditional Indonesian bamboo bench (Bale-bale) near the jackfruit tree
     const bambooMat = new THREE.MeshStandardMaterial({
@@ -684,40 +763,46 @@ export class Environment {
   }
 
   private buildBambooFence(): void {
-    const segments = 44;
+    // Authentic Indonesian kampung tightly-packed vertical split-bamboo fence (pagar bambu rapat, 2 draw calls!)
+    const slatCount = 240;
+    const railSegments = 48;
     const fenceRadius = WORLD_RADIUS + 0.4;
     const bambooMat = new THREE.MeshStandardMaterial({
       map: createBambooTexture(),
-      roughness: 0.68,
+      roughness: 0.72,
     });
 
-    const postGeo = new THREE.CylinderGeometry(0.1, 0.12, 1.55, 7);
-    const posts = new THREE.InstancedMesh(postGeo, bambooMat, segments);
+    const slatGeo = new THREE.CylinderGeometry(0.065, 0.075, 1.52, 6);
+    const slats = new THREE.InstancedMesh(slatGeo, bambooMat, slatCount);
 
-    const railLen = (2 * Math.PI * fenceRadius) / segments + 0.15;
-    const railGeo = new THREE.CylinderGeometry(0.07, 0.07, railLen, 6);
+    const railLen = (2 * Math.PI * fenceRadius) / railSegments + 0.14;
+    const railGeo = new THREE.CylinderGeometry(0.065, 0.065, railLen, 6);
     railGeo.rotateZ(Math.PI / 2);
-    const rails = new THREE.InstancedMesh(railGeo, bambooMat, segments * 2);
+    const rails = new THREE.InstancedMesh(railGeo, bambooMat, railSegments * 2);
 
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < segments; i++) {
-      const a = (i / segments) * Math.PI * 2;
-      const x = Math.cos(a) * fenceRadius;
-      const z = Math.sin(a) * fenceRadius;
+    for (let i = 0; i < slatCount; i++) {
+      const a = (i / slatCount) * Math.PI * 2;
+      const jitter = Math.sin(i * 11.7) * 0.05;
+      const x = Math.cos(a) * (fenceRadius + jitter);
+      const z = Math.sin(a) * (fenceRadius + jitter);
       const ty = getTerrainHeight(x, z);
+      const hScale = 0.86 + (Math.sin(i * 3.9) * 0.5 + 0.5) * 0.24;
 
-      dummy.position.set(x, ty + 0.72, z);
-      dummy.rotation.set(0, -a, Math.sin(i * 2.1) * 0.04);
-      dummy.scale.set(1, 0.92 + (i % 3) * 0.08, 1);
+      dummy.position.set(x, ty + 0.72 * hScale, z);
+      dummy.rotation.set(Math.sin(i * 7.3) * 0.03, -a, Math.cos(i * 5.1) * 0.035);
+      dummy.scale.set(1, hScale, 0.75);
       dummy.updateMatrix();
-      posts.setMatrixAt(i, dummy.matrix);
+      slats.setMatrixAt(i, dummy.matrix);
+    }
 
-      const midA = ((i + 0.5) / segments) * Math.PI * 2;
-      const mx = Math.cos(midA) * fenceRadius;
-      const mz = Math.sin(midA) * fenceRadius;
+    for (let i = 0; i < railSegments; i++) {
+      const midA = ((i + 0.5) / railSegments) * Math.PI * 2;
+      const mx = Math.cos(midA) * (fenceRadius - 0.08);
+      const mz = Math.sin(midA) * (fenceRadius - 0.08);
       const mty = getTerrainHeight(mx, mz);
       for (let r = 0; r < 2; r++) {
-        dummy.position.set(mx, mty + (r === 0 ? 0.52 : 1.12), mz);
+        dummy.position.set(mx, mty + (r === 0 ? 0.45 : 1.05), mz);
         dummy.rotation.set(0, -midA + Math.PI / 2, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -725,7 +810,7 @@ export class Environment {
       }
     }
 
-    this.group.add(posts, rails);
+    this.group.add(slats, rails);
   }
 
   private buildDistantKampungBackdrop(): void {

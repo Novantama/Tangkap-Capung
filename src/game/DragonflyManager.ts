@@ -84,15 +84,25 @@ export class DragonflyManager {
     this.tailInst = new THREE.InstancedMesh(tailGeo, bodyMat, MAX_BUGS);
     this.tailInst.frustumCulled = false;
 
-    const wingGeo = new THREE.PlaneGeometry(0.44, 0.12);
+    // Photorealistic Nano Banana macro dragonfly wing texture (hexagonal venation + iridescence!)
+    const wingTex = new THREE.TextureLoader().load('./assets/dragonfly-wing.jpg');
+    wingTex.colorSpace = THREE.SRGBColorSpace;
+    wingTex.anisotropy = 4;
+
+    const wingGeo = new THREE.PlaneGeometry(0.54, 0.25);
     wingGeo.rotateX(-Math.PI / 2);
     const wingMat = new THREE.MeshPhysicalMaterial({
+      map: wingTex,
+      alphaMap: wingTex,
       color: 0xffffff,
       transparent: true,
-      opacity: 0.62,
+      alphaTest: 0.07,
+      opacity: 0.92,
       roughness: 0.12,
+      depthWrite: false,
       side: THREE.DoubleSide,
-      iridescence: 0.9,
+      iridescence: 1.0,
+      iridescenceIOR: 1.5,
     });
     this.wingInst = new THREE.InstancedMesh(wingGeo, wingMat, MAX_BUGS * 4);
     this.wingInst.frustumCulled = false;
@@ -468,13 +478,13 @@ export class DragonflyManager {
       this.thoraxInst.setColorAt(i, this.tmpColor);
       this.tailInst.setColorAt(i, this.tmpColor);
 
-      // 4 Wings in local bug space transformed by body matrix
+      // 4 Wings in local bug space transformed by body matrix (root attached cleanly to thorax!)
       const flap = Math.sin(d.wingPhase) * (d.state === 'perched' ? 0.08 : 0.48);
-      const wingSpecs: [number, number, number][] = [
-        [-0.23, 0.05, flap],
-        [0.23, 0.05, -flap],
-        [-0.22, -0.06, -flap * 0.85],
-        [0.22, -0.06, flap * 0.85],
+      const wingSpecs: [number, number, number, number][] = [
+        [-0.27, 0.05, flap, -1],
+        [0.27, 0.05, -flap, 1],
+        [-0.25, -0.07, -flap * 0.85, -1],
+        [0.25, -0.07, flap * 0.85, 1],
       ];
 
       this.tmpColor.setHex(d.species.wingColor);
@@ -483,10 +493,10 @@ export class DragonflyManager {
       }
 
       for (let w = 0; w < 4; w++) {
-        const [wx, wz, rotZ] = wingSpecs[w];
+        const [wx, wz, rotZ, dirX] = wingSpecs[w];
         this.wingDummy.position.set(wx, 0.04, wz);
         this.wingDummy.rotation.set(0, 0, rotZ);
-        this.wingDummy.scale.setScalar(1);
+        this.wingDummy.scale.set(dirX, 1, 1);
         this.wingDummy.updateMatrix();
         this.wingDummy.matrix.premultiply(this.dummy.matrix);
         this.wingInst.setMatrixAt(i * 4 + w, this.wingDummy.matrix);

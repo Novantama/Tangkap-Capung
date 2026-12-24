@@ -283,6 +283,91 @@ export function createBananaLeafTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Generates iconic Indonesian tropical taro / keladi (daun talas) heart-shaped veined leaf texture.
+ */
+export function createTaroLeafTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+
+  const g = ctx.createRadialGradient(128, 92, 12, 128, 128, 125);
+  g.addColorStop(0, '#5a9432');
+  g.addColorStop(0.5, '#356b22');
+  g.addColorStop(1, '#1d4714');
+  ctx.fillStyle = g;
+
+  // Heart / arrow shaped elephant-ear leaf
+  ctx.beginPath();
+  ctx.moveTo(128, 246);
+  ctx.bezierCurveTo(228, 182, 248, 86, 206, 30);
+  ctx.bezierCurveTo(176, 4, 144, 24, 128, 66);
+  ctx.bezierCurveTo(112, 24, 80, 4, 50, 30);
+  ctx.bezierCurveTo(8, 86, 28, 182, 128, 246);
+  ctx.closePath();
+  ctx.fill();
+
+  // Prominent pale-green radiating taro veins
+  ctx.strokeStyle = 'rgba(164, 206, 108, 0.65)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(128, 68);
+  ctx.lineTo(128, 236);
+  ctx.stroke();
+
+  ctx.lineWidth = 2.4;
+  const ribs: [number, number][] = [
+    [52, 46],
+    [204, 46],
+    [34, 112],
+    [222, 112],
+    [62, 174],
+    [194, 174],
+  ];
+  ribs.forEach(([rx, ry]) => {
+    ctx.beginPath();
+    ctx.moveTo(128, 92);
+    ctx.quadraticCurveTo((128 + rx) * 0.5, ry - 10, rx, ry);
+    ctx.stroke();
+  });
+
+  return finishTexture(c, true, 1, 1);
+}
+
+/**
+ * Generates tropical Indonesian village fern (daun pakis) frond texture for pond shore lushness.
+ */
+export function createFernTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = '#3b6d20';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(128, 246);
+  ctx.quadraticCurveTo(124, 130, 128, 14);
+  ctx.stroke();
+
+  for (let i = 0; i < 16; i++) {
+    const t = i / 15;
+    const y = 228 - t * 204;
+    const span = (1 - t * 0.82) * 88;
+    const width = 9 - t * 4;
+    [-1, 1].forEach((side) => {
+      ctx.save();
+      ctx.translate(128, y);
+      ctx.rotate(side * (0.38 - t * 0.12));
+      ctx.fillStyle = i % 2 === 0 ? '#488827' : '#356f1e';
+      ctx.beginPath();
+      ctx.ellipse(side * span * 0.5, 0, span * 0.52, width * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  return finishTexture(c, true, 1, 1);
+}
+
+/**
  * Generates bamboo culm texture with realistic fibrous grain and dark segment rings.
  */
 export function createBambooTexture(): THREE.CanvasTexture {
