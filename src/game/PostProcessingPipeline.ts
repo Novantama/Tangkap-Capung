@@ -145,6 +145,7 @@ export class PostProcessingPipeline {
   private toneEffect: ToneMappingEffect | null = null;
   private smaaEffect: SMAAEffect | null = null;
 
+  private readonly supportsHalfFloat: boolean;
   private quality: GraphicsQuality = 'high';
   private bloomEnabled = true;
   private dofStrength = 0; // 0..1 smoothly blended in Portrait / Sap Dip views
@@ -156,12 +157,14 @@ export class PostProcessingPipeline {
     camera: THREE.PerspectiveCamera,
     sunMesh: THREE.Mesh,
     initialQuality: GraphicsQuality = 'high',
+    supportsHalfFloat = true,
   ) {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
     this.sunMesh = sunMesh;
     this.quality = initialQuality;
+    this.supportsHalfFloat = supportsHalfFloat;
 
     this.rebuild(initialQuality);
   }
@@ -174,113 +177,122 @@ export class PostProcessingPipeline {
 
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, profile.dprCap);
+    const isMobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 820;
+    const dprCap = Math.min(profile.dprCap, isMobile ? 1.5 : 2.0);
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
 
-    if (!profile.usePost) {
-      // Low tier bypasses composer cleanly and uses hardware ACES tone mapping directly
+    if (!profile.usePost || !this.supportsHalfFloat) {
+      // Direct hardware ACES tone mapping when post-processing or HalfFloat is unavailable
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = profile.exposure;
       this.initialized = true;
       return;
     }
 
-    // Critical: avoid double tone mapping! ToneMappingEffect applies AgX once at end of HDR chain
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = profile.exposure;
+    try {
+      // Critical: avoid double tone mapping! ToneMappingEffect applies ACES once at end of HDR chain
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.toneMappingExposure = profile.exposure;
 
-    const isWebGL2 = this.renderer.capabilities.isWebGL2;
-    this.composer = new EffectComposer(this.renderer, {
-      frameBufferType: THREE.HalfFloatType,
-      multisampling: isWebGL2 && quality === 'ultra' ? 2 : 0,
-    });
-    this.composer.setSize(w, h);
+      const isWebGL2 = this.renderer.capabilities.isWebGL2;
+      this.composer = new EffectComposer(this.renderer, {
+        frameBufferType: THREE.HalfFloatType,
+        multisampling: isWebGL2 && quality === 'ultra' ? 2 : 0,
+      });
+      this.composer.setSize(w, h);
 
-    const renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(renderPass);
+      const renderPass = new RenderPass(this.scene, this.camera);
+      this.composer.addPass(renderPass);
 
-    if (profile.useAO) {
-      try {
-        this.n8aoPass = new N8AOPostPass(this.scene, this.camera, w, h);
-        this.n8aoPass.configuration.aoRadius = 1.1;
-        this.n8aoPass.configuration.distanceFalloff = 1.0;
-        this.n8aoPass.configuration.intensity = 1.65;
-        this.n8aoPass.configuration.halfRes = profile.aoHalfRes;
-        this.n8aoPass.configuration.screenSpaceRadius = false;
-        this.n8aoPass.setQualityMode('Medium');
-        this.composer.addPass(this.n8aoPass);
-      } catch (err) {
-        console.warn('[PostProcessing] N8AO disabled due to init error:', err);
-        this.n8aoPass = null;
+      if (profile.useAO) {
+        try {
+          this.n8aoPass = new N8AOPostPass(this.scene, this.camera, w, h);
+          this.n8aoPass.configuration.aoRadius = 1.1;
+          this.n8aoPass.configuration.distanceFalloff = 1.0;
+          this.n8aoPass.configuration.intensity = 1.65;
+          this.n8aoPass.configuration.halfRes = profile.aoHalfRes;
+          this.n8aoPass.configuration.screenSpaceRadius = false;
+          this.n8aoPass.setQualityMode('Medium');
+          this.composer.addPass(this.n8aoPass);
+        } catch (err) {
+          console.warn('[PostProcessing] N8AO disabled due to init error:', err);
+          this.n8aoPass = null;
+        }
       }
-    }
 
-    this.bloomEffect = new BloomEffect({
-      mipmapBlur: true,
-      resolutionScale: quality === 'ultra' ? 0.6 : 0.5,
-      luminanceThreshold: 1.15,
-      luminanceSmoothing: 0.2,
-      intensity: this.bloomEnabled ? 0.42 : 0.0,
-      radius: 0.52,
-    });
-    this.gradeEffect = new GoldenHourGradeEffect();
-    this.bcEffect = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.045 });
-    this.hsEffect = new HueSaturationEffect({ hue: 0.0, saturation: 0.08 });
-    this.vignetteEffect = new VignetteEffect({ eskil: false, offset: 0.28, darkness: 0.26 });
-    this.toneEffect = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
+      this.bloomEffect = new BloomEffect({
+        mipmapBlur: true,
+        resolutionScale: quality === 'ultra' ? 0.6 : 0.5,
+        luminanceThreshold: 1.15,
+        luminanceSmoothing: 0.2,
+        intensity: this.bloomEnabled ? 0.42 : 0.0,
+        radius: 0.52,
+      });
+      this.gradeEffect = new GoldenHourGradeEffect();
+      this.bcEffect = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.045 });
+      this.hsEffect = new HueSaturationEffect({ hue: 0.0, saturation: 0.08 });
+      this.vignetteEffect = new VignetteEffect({ eskil: false, offset: 0.28, darkness: 0.26 });
+      this.toneEffect = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
 
-    if (quality === 'ultra') {
-      const effects1: Effect[] = [];
-      if (profile.useGodRays) {
-        this.godRaysEffect = new GodRaysEffect(this.camera, this.sunMesh, {
-          height: 320,
-          density: 0.94,
-          decay: 0.94,
-          weight: 0.34,
-          exposure: 0.3,
-          samples: 36,
-          clampMax: 0.85,
-          blendFunction: BlendFunction.SCREEN,
-        });
-        effects1.push(this.godRaysEffect);
+      if (quality === 'ultra') {
+        const effects1: Effect[] = [];
+        if (profile.useGodRays) {
+          this.godRaysEffect = new GodRaysEffect(this.camera, this.sunMesh, {
+            height: 320,
+            density: 0.94,
+            decay: 0.94,
+            weight: 0.34,
+            exposure: 0.3,
+            samples: 36,
+            clampMax: 0.85,
+            blendFunction: BlendFunction.SCREEN,
+          });
+          effects1.push(this.godRaysEffect);
+        }
+        effects1.push(this.bloomEffect);
+        if (profile.dofMaxRadius > 0) {
+          this.dofEffect = new DepthOfFieldEffect(this.camera, {
+            focusDistance: 0.025,
+            focalLength: 0.032,
+            bokehScale: 0.0,
+            height: 360,
+          });
+          effects1.push(this.dofEffect);
+        }
+        this.composer.addPass(new EffectPass(this.camera, ...effects1));
+        this.smaaEffect = new SMAAEffect({ preset: SMAAPreset.MEDIUM });
+        this.composer.addPass(
+          new EffectPass(
+            this.camera,
+            this.gradeEffect,
+            this.bcEffect,
+            this.hsEffect,
+            this.vignetteEffect,
+            this.toneEffect,
+            this.smaaEffect,
+          ),
+        );
+      } else {
+        // High (60 FPS default): single ultra-fast fused EffectPass (<1.5ms GPU cost!)
+        this.composer.addPass(
+          new EffectPass(
+            this.camera,
+            this.bloomEffect,
+            this.gradeEffect,
+            this.bcEffect,
+            this.hsEffect,
+            this.vignetteEffect,
+            this.toneEffect,
+          ),
+        );
       }
-      effects1.push(this.bloomEffect);
-      if (profile.dofMaxRadius > 0) {
-        this.dofEffect = new DepthOfFieldEffect(this.camera, {
-          focusDistance: 0.025,
-          focalLength: 0.032,
-          bokehScale: 0.0,
-          height: 360,
-        });
-        effects1.push(this.dofEffect);
-      }
-      this.composer.addPass(new EffectPass(this.camera, ...effects1));
-      this.smaaEffect = new SMAAEffect({ preset: SMAAPreset.MEDIUM });
-      this.composer.addPass(
-        new EffectPass(
-          this.camera,
-          this.gradeEffect,
-          this.bcEffect,
-          this.hsEffect,
-          this.vignetteEffect,
-          this.toneEffect,
-          this.smaaEffect,
-        ),
-      );
-    } else {
-      // High (60 FPS default): single ultra-fast fused EffectPass (<1.5ms GPU cost!)
-      this.composer.addPass(
-        new EffectPass(
-          this.camera,
-          this.bloomEffect,
-          this.gradeEffect,
-          this.bcEffect,
-          this.hsEffect,
-          this.vignetteEffect,
-          this.toneEffect,
-        ),
-      );
+    } catch (err) {
+      console.warn('[PostProcessing] Falling back to direct WebGLRenderer:', err);
+      this.dispose();
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = profile.exposure;
     }
 
     this.initialized = true;

@@ -8,8 +8,15 @@ import { GrassSystem } from './GrassSystem';
 import { InputManager } from './InputManager';
 import { Player } from './Player';
 import { PostProcessingPipeline, QUALITY_PROFILES } from './PostProcessingPipeline';
+import {
+  getDiscoveredCount,
+  loadSave,
+  writeSave,
+  type GameSettings,
+  type SaveDataV1,
+} from './SaveStore';
+import { downloadAnalogPhoto } from './ShareCard';
 import { SkyDome } from './SkyDome';
-import { VfxSystem } from './VfxSystem';
 import {
   DAY_DURATION_SECONDS,
   MAX_SAP_CHARGES,
@@ -23,6 +30,8 @@ import {
   type SpeciesDefinition,
   type SpeciesId,
 } from './types';
+import { VfxSystem } from './VfxSystem';
+import { assetUrl, checkWebGLSupport, type WebGLCapability } from './WebGLPreflight';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
@@ -30,17 +39,24 @@ export interface EngineCallbacks {
   onDayEnd: (snapshot: HudSnapshot) => void;
   onToggleBook: () => void;
   onToggleDebug: () => void;
+  onTogglePause: () => void;
+  onTogglePortrait?: (active: boolean) => void;
+  onAssetProgress?: (pct: number, label: string, done: boolean) => void;
+  onFloatingScore?: (
+    text: string,
+    screenX: number,
+    screenY: number,
+    variant: 'normal' | 'perfect' | 'rainbow',
+  ) => void;
+  onDeviceChange?: (device: 'keyboard' | 'touch' | 'gamepad') => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
-const STORAGE_KEY = 'tangkap_capung_save_v3';
 const QUALITY_ORDER: GraphicsQuality[] = ['ultra', 'high', 'medium', 'low'];
 
-interface SavedProgress {
-  highScore: number;
-  allTimeSpeciesCaught: Record<SpeciesId, number>;
-}
-
 export class GameEngine {
+  private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -59,16 +75,20 @@ export class GameEngine {
   private readonly dragonflies: DragonflyManager;
   private readonly vfx: VfxSystem;
   private readonly callbacks: EngineCallbacks;
+  private readonly capabilities: WebGLCapability;
 
+  private saveData: SaveDataV1;
   private quality: GraphicsQuality = 'high';
   private loadedModelsCount = 0;
+  private contextLost = false;
 
   private hdriPhase = -1;
   private hdriTextures: Partial<Record<'golden' | 'sunset' | 'magrib', THREE.Texture>> = {};
 
-  private running = false;
+  private mode: 'menu' | 'playing' = 'menu';
   private paused = false;
   private dayEnded = false;
+  private isNewRecord = false;
   private bloomEnabled = true;
   private portraitCam = false;
   private rafId = 0;
@@ -85,22 +105,24 @@ export class GameEngine {
   private focusInSweetSpot = false;
   private pendingPerfectCatch = false;
 
-  // Wind Gust Event ("Hembusan Angin Sore") every ~32s
+  // Wind Gust Event ("Hembusan Angin Sore")
   private windTimer = 18;
   private windActive = false;
 
   // Camera state
   private cameraYaw = 0;
+  private cameraPitch = 0;
   private customCamOverride: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private readonly camPos = new THREE.Vector3(0, 4.0, 11.4);
   private readonly camLookAt = new THREE.Vector3(0, 1.0, 5.5);
   private readonly desiredCamPos = new THREE.Vector3();
   private readonly desiredLookAt = new THREE.Vector3();
   private readonly sunPos = new THREE.Vector3(24, 22, -46);
+  private readonly menuPlayerFar = new THREE.Vector3(999, 0, 999);
+  private readonly projVec = new THREE.Vector3();
 
   // Scoring, 5-stage 90s missions & persistent collection
   private score = 0;
-  private highScore = 0;
   private combo = 0;
   private comboTimer = 0;
   private bestCombo = 0;
@@ -109,9 +131,6 @@ export class GameEngine {
   private missionIndex = 0;
   private caughtBlueFromPier = false;
   private speciesCaught: Record<SpeciesId, number> = {
-    merah: 0, biru: 0, hijau: 0, kuning: 0, ungu: 0, pelangi: 0,
-  };
-  private allTimeSpeciesCaught: Record<SpeciesId, number> = {
     merah: 0, biru: 0, hijau: 0, kuning: 0, ungu: 0, pelangi: 0,
   };
 
@@ -134,18 +153,26 @@ export class GameEngine {
   private readonly curSky = new THREE.Color();
   private readonly curSun = new THREE.Color();
 
-  constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    callbacks: EngineCallbacks,
+    capabilities?: WebGLCapability,
+  ) {
+    this.canvas = canvas;
     this.callbacks = callbacks;
-    this.loadSavedProgress();
+    this.saveData = loadSave();
+    this.quality = this.saveData.settings.quality;
+    this.bloomEnabled = this.saveData.settings.bloom;
 
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      powerPreference: 'high-performance',
-      stencil: false,
-    });
+    this.capabilities = capabilities ?? checkWebGLSupport();
+    if (!this.capabilities.ok) {
+      throw new Error(this.capabilities.reason ?? 'WebGL tidak tersedia di perangkat ini.');
+    }
+
+    this.renderer = this.createSafeRenderer(canvas);
     const profile = QUALITY_PROFILES[this.quality];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
+    const isMobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 820;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap, isMobile ? 1.5 : 2.0));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -176,20 +203,27 @@ export class GameEngine {
     this.scene.add(this.hemiLight);
 
     this.input = new InputManager(canvas);
+    this.input.setSensitivity(this.saveData.settings.sensitivity);
+    this.input.setInvertY(this.saveData.settings.invertY);
     this.input.onToggleBook = callbacks.onToggleBook;
     this.input.onToggleDebug = callbacks.onToggleDebug;
+    this.input.onTogglePause = callbacks.onTogglePause;
+    this.input.onDeviceChange = callbacks.onDeviceChange;
     this.input.onTogglePortraitCam = () => {
+      if (this.mode !== 'playing') return;
       const active = this.togglePortraitCamera();
-      this.callbacks.onToast(
-        active ? '📷 Kamera Potret Bokeh aktif (tekan V untuk kembali)' : '🎥 Kamera Berburu aktif',
-      );
+      this.callbacks.onTogglePortrait?.(active);
     };
 
     this.audio = new AudioManager();
+    this.audio.setMuted(this.saveData.settings.muted);
+    this.audio.setBgmVolume(this.saveData.settings.bgmVolume);
+    this.audio.setSfxVolume(this.saveData.settings.sfxVolume);
+
     this.assetLoader = new AssetLoader(this.renderer);
     this.sky = new SkyDome();
-    this.env = new Environment();
-    this.env.water.setPlanarEnabled(profile.usePlanarWater);
+    this.env = new Environment(this.capabilities.supportsHalfFloat);
+    this.env.water.setPlanarEnabled(profile.usePlanarWater && this.capabilities.supportsHalfFloat);
     this.grass = new GrassSystem(this.env.reedCenters, profile.grassCount);
     this.player = new Player();
     this.player.position.y = this.env.getWalkableHeight(this.player.position.x, this.player.position.z);
@@ -209,18 +243,65 @@ export class GameEngine {
       this.camera,
       this.sky.sunMesh,
       this.quality,
+      this.capabilities.supportsHalfFloat,
     );
+    this.post.setBloomEnabled(this.bloomEnabled);
+
+    this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
+    window.addEventListener('resize', this.handleResize);
 
     this.loadMultiPhaseHDRIs();
     void this.loadProductionAssets();
     this.exposeDebugHandle();
 
-    window.addEventListener('resize', this.handleResize);
     this.updateLighting(0);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLookAt);
-    this.renderFrame(0.016);
+    try {
+      this.renderFrame(0.016);
+    } catch (err) {
+      console.warn('[GameEngine] Initial frame render skipped:', err);
+    }
+
+    // Start live golden-hour 3D orbit diorama immediately behind #start-screen
+    this.lastFrameTime = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
   }
+
+  private createSafeRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+    try {
+      return new THREE.WebGLRenderer({
+        canvas,
+        antialias: !this.capabilities.isSoftware,
+        powerPreference: 'high-performance',
+        stencil: false,
+        failIfMajorPerformanceCaveat: false,
+      });
+    } catch {
+      return new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        stencil: false,
+        failIfMajorPerformanceCaveat: false,
+      });
+    }
+  }
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.paused = true;
+    this.callbacks.onContextLost?.();
+  };
+
+  private handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.post.rebuild(this.quality);
+    this.post.setBloomEnabled(this.bloomEnabled);
+    this.lastFrameTime = performance.now();
+    this.callbacks.onContextRestored?.();
+  };
 
   private exposeDebugHandle(): void {
     const win = window as unknown as Record<string, unknown>;
@@ -249,6 +330,7 @@ export class GameEngine {
         }
         out.loadedModels = this.loadedModelsCount;
         out.quality = this.quality;
+        out.mode = this.mode;
         return out;
       },
       setCamera: (px: number, py: number, pz: number, lx: number, ly: number, lz: number) => {
@@ -268,6 +350,37 @@ export class GameEngine {
         this.customCamOverride = null;
       },
       setQuality: (q: GraphicsQuality) => this.setQuality(q),
+      triggerMagribEnd: () => {
+        this.dayTimer = DAY_DURATION_SECONDS;
+        this.dayEnded = true;
+        this.saveData.sessionsPlayed++;
+        writeSave(this.saveData);
+        this.emitHud();
+        this.callbacks.onDayEnd(this.buildSnapshot());
+      },
+      simulateCatch: (speciesId: SpeciesId = 'merah', isPerfect = true) => {
+        const def = this.dragonflies.getClosestDragonflyInfo(this.player.position, this.cameraYaw).species;
+        const fakeSpecies = def && def.id === speciesId ? def : null;
+        if (fakeSpecies) {
+          this.handleCatchHit(fakeSpecies, isPerfect);
+        } else {
+          this.score += isPerfect ? 200 : 100;
+          this.combo = Math.max(1, this.combo + 1);
+          this.bestCombo = Math.max(this.bestCombo, this.combo);
+          this.totalCaught++;
+          this.speciesCaught[speciesId]++;
+          this.recordSpeciesCatch(speciesId, isPerfect);
+          if (this.score > this.saveData.highScore) {
+            this.saveData.highScore = this.score;
+            this.isNewRecord = true;
+          }
+          if (this.bestCombo > this.saveData.bestCombo) {
+            this.saveData.bestCombo = this.bestCombo;
+          }
+          writeSave(this.saveData);
+          this.emitHud();
+        }
+      },
     };
   }
 
@@ -276,59 +389,46 @@ export class GameEngine {
     pmrem.compileEquirectangularShader();
     const rgbe = new RGBELoader();
 
-    const loadOne = (key: 'golden' | 'sunset' | 'magrib', url: string, applyImmediate = false) => {
-      rgbe.load(url, (tex) => {
-        const rt = pmrem.fromEquirectangular(tex);
-        this.hdriTextures[key] = rt.texture;
-        tex.dispose();
-        if (applyImmediate) {
-          this.scene.environment = rt.texture;
-          this.scene.environmentIntensity = 0.92;
-          this.hdriPhase = 0;
-        }
-      });
+    const loadOne = (key: 'golden' | 'sunset' | 'magrib', relPath: string, applyImmediate = false) => {
+      rgbe.load(
+        assetUrl(relPath),
+        (tex) => {
+          const rt = pmrem.fromEquirectangular(tex);
+          this.hdriTextures[key] = rt.texture;
+          tex.dispose();
+          if (applyImmediate) {
+            this.scene.environment = rt.texture;
+            this.scene.environmentIntensity = 0.92;
+            this.hdriPhase = 0;
+          }
+        },
+        undefined,
+        (err) => {
+          console.warn(`[GameEngine] HDRI ${key} failed to load:`, err);
+        },
+      );
     };
 
-    loadOne('golden', './assets/ph/hdri/golden_bay_1k.hdr', true);
-    loadOne('sunset', './assets/cc0/sunset_1k.hdr', false);
-    loadOne('magrib', './assets/ph/hdri/evening_road_01_puresky_1k.hdr', false);
+    loadOne('golden', 'assets/ph/hdri/golden_bay_1k.hdr', true);
+    loadOne('sunset', 'assets/cc0/sunset_1k.hdr', false);
+    loadOne('magrib', 'assets/ph/hdri/evening_road_01_puresky_1k.hdr', false);
   }
 
   private async loadProductionAssets(): Promise<void> {
-    const bundle = await this.assetLoader.loadAvailableAssets();
+    const bundle = await this.assetLoader.loadAvailableAssets((pct, label, done) => {
+      this.callbacks.onAssetProgress?.(pct, label, done);
+    });
     this.loadedModelsCount = Object.keys(bundle).length;
     this.env.attachLoadedAssets(bundle);
     if (bundle.dragonfly) this.dragonflies.attachDragonflyGLB(bundle.dragonfly);
     if (bundle.child) {
-      await this.player.attachGLBModel(bundle.child);
-      this.callbacks.onToast(`Kampung RT 04 siap! (${this.loadedModelsCount} model 1:1 termuat)`);
+      try {
+        await this.player.attachGLBModel(bundle.child);
+      } catch (err) {
+        console.warn('[GameEngine] Failed to attach child GLB, keeping procedural fallback:', err);
+      }
     }
     this.emitHud();
-  }
-
-  private loadSavedProgress(): void {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<SavedProgress>;
-      if (typeof parsed.highScore === 'number') this.highScore = parsed.highScore;
-      if (parsed.allTimeSpeciesCaught) {
-        this.allTimeSpeciesCaught = { ...this.allTimeSpeciesCaught, ...parsed.allTimeSpeciesCaught };
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  private saveProgress(): void {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ highScore: this.highScore, allTimeSpeciesCaught: this.allTimeSpeciesCaught }),
-      );
-    } catch {
-      // Ignore storage errors
-    }
   }
 
   private handleResize = (): void => {
@@ -339,9 +439,34 @@ export class GameEngine {
     this.post.resize(w, h);
   };
 
+  public getSaveData(): SaveDataV1 {
+    return this.saveData;
+  }
+
+  public getSettings(): GameSettings {
+    return { ...this.saveData.settings };
+  }
+
+  public updateSettings(partial: Partial<GameSettings>): void {
+    this.saveData.settings = { ...this.saveData.settings, ...partial };
+    if (partial.quality !== undefined) this.setQuality(partial.quality);
+    if (partial.bloom !== undefined) {
+      this.bloomEnabled = partial.bloom;
+      this.post.setBloomEnabled(partial.bloom);
+    }
+    if (partial.bgmVolume !== undefined) this.audio.setBgmVolume(partial.bgmVolume);
+    if (partial.sfxVolume !== undefined) this.audio.setSfxVolume(partial.sfxVolume);
+    if (partial.muted !== undefined) this.audio.setMuted(partial.muted);
+    if (partial.sensitivity !== undefined) this.input.setSensitivity(partial.sensitivity);
+    if (partial.invertY !== undefined) this.input.setInvertY(partial.invertY);
+    writeSave(this.saveData);
+    this.emitHud();
+  }
+
   public setQuality(q: GraphicsQuality): void {
-    if (this.quality === q) return;
+    if (this.quality === q && this.saveData.settings.quality === q) return;
     this.quality = q;
+    this.saveData.settings.quality = q;
     const profile = QUALITY_PROFILES[q];
     if (this.sunLight.shadow.mapSize.x !== profile.shadowSize) {
       this.sunLight.shadow.map?.dispose();
@@ -349,9 +474,10 @@ export class GameEngine {
       this.sunLight.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
     }
     this.grass.setDensity(profile.grassCount);
-    this.env.water.setPlanarEnabled(profile.usePlanarWater);
+    this.env.water.setPlanarEnabled(profile.usePlanarWater && this.capabilities.supportsHalfFloat);
     this.post.rebuild(q);
     this.post.setBloomEnabled(this.bloomEnabled);
+    writeSave(this.saveData);
     this.emitHud();
   }
 
@@ -363,20 +489,44 @@ export class GameEngine {
 
   public start(): void {
     this.audio.init();
-    this.running = true;
+    this.mode = 'playing';
     this.paused = false;
     this.dayEnded = false;
+    this.customCamOverride = null;
+    this.resetRoundState();
     this.lastFrameTime = performance.now();
     this.emitHud();
     if (!this.rafId) this.rafId = requestAnimationFrame(this.loop);
   }
 
-  public restart(): void {
-    this.dayTimer = 0;
-    this.dayEnded = false;
+  public returnToMenu(): void {
+    this.mode = 'menu';
     this.paused = false;
     this.portraitCam = false;
+    this.focusActive = false;
+    this.audio.setFocusMuffle(false);
     this.customCamOverride = null;
+    this.emitHud();
+  }
+
+  public restart(): void {
+    this.mode = 'playing';
+    this.paused = false;
+    this.dayEnded = false;
+    this.customCamOverride = null;
+    this.resetRoundState();
+    this.lastFrameTime = performance.now();
+    this.emitHud();
+    if (!this.rafId) this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private resetRoundState(): void {
+    this.dayTimer = 0;
+    this.isNewRecord = false;
+    this.portraitCam = false;
+    this.focusActive = false;
+    this.focusInSweetSpot = false;
+    this.holdDuration = 0;
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
@@ -390,17 +540,17 @@ export class GameEngine {
     this.speciesCaught = { merah: 0, biru: 0, hijau: 0, kuning: 0, ungu: 0, pelangi: 0 };
     this.player.position.set(0, this.env.getWalkableHeight(0, 5.5), 5.5);
     this.player.sapCharges = MAX_SAP_CHARGES;
+    this.player.setFocusMode(false);
     this.cameraYaw = 0;
+    this.cameraPitch = 0;
     this.dragonflies.reset();
     this.env.resetJar();
     this.audio.resetDayAudio();
-    this.lastFrameTime = performance.now();
-    this.emitHud();
-    if (!this.rafId) this.rafId = requestAnimationFrame(this.loop);
   }
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
+    if (paused) this.audio.setFocusMuffle(false);
     if (!paused) this.lastFrameTime = performance.now();
   }
 
@@ -411,27 +561,42 @@ export class GameEngine {
     return this.portraitCam;
   }
 
+  public captureAnalogPhoto(): string | null {
+    try {
+      this.audio.playCameraShutter();
+      this.renderFrame(0);
+      return downloadAnalogPhoto(this.renderer.domElement);
+    } catch (err) {
+      console.warn('[GameEngine] Failed to capture photo:', err);
+      return null;
+    }
+  }
+
   public toggleBloom(): boolean {
     this.bloomEnabled = !this.bloomEnabled;
+    this.saveData.settings.bloom = this.bloomEnabled;
     this.post.setBloomEnabled(this.bloomEnabled);
+    writeSave(this.saveData);
     return this.bloomEnabled;
   }
 
   public toggleMute(): boolean {
     const next = !this.audio.isMuted();
     this.audio.setMuted(next);
+    this.saveData.settings.muted = next;
+    writeSave(this.saveData);
     return next;
   }
 
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
-    if (!this.running) return;
+    if (this.contextLost) return;
 
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
-    const dt = Math.min(rawDt, 0.05);
+    const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
-    this.fpsAccum += rawDt;
+    this.fpsAccum += Math.max(rawDt, 0.001);
     this.fpsFrames++;
     if (this.fpsAccum >= 0.45) {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
@@ -439,10 +604,12 @@ export class GameEngine {
       this.fpsFrames = 0;
     }
 
-    if (!this.paused && !this.dayEnded) {
+    if (this.mode === 'menu') {
+      this.stepMenuDiorama(dt);
+    } else if (!this.paused && !this.dayEnded) {
       if (this.hitStopTimer > 0) {
         this.hitStopTimer -= dt;
-        this.stepSimulation(dt * 0.22); // Crisp slow-mo micro hit-stop on Perfect Catch!
+        this.stepSimulation(dt * 0.22);
       } else {
         this.stepSimulation(dt);
       }
@@ -456,6 +623,49 @@ export class GameEngine {
       this.emitHud();
     }
   };
+
+  private stepMenuDiorama(dt: number): void {
+    this.elapsedTime += dt;
+    const dayProgress = 0.22; // Warm golden-hour showcase
+    this.updateLighting(dayProgress);
+    this.sky.update(this.elapsedTime, dayProgress, this.sunPos, this.curSun);
+    this.env.update(this.elapsedTime, this.curSky, this.curSun, this.sunPos, dayProgress, false);
+    this.grass.update(this.elapsedTime, this.player.position, this.curSun, this.sunPos, dayProgress);
+    this.dragonflies.update(
+      dt,
+      this.elapsedTime,
+      this.menuPlayerFar,
+      0,
+      dayProgress,
+      0,
+      false,
+      undefined,
+      undefined,
+      (x, z) => this.env.water.triggerRipple(x, z, this.elapsedTime, 0.45),
+    );
+    this.vfx.update(dt, this.elapsedTime, dayProgress, this.player.getStickTipWorldPosition(), false);
+    this.post.updateDayGrade(dayProgress);
+
+    // Gentle orbit framing Pohon Nangka, boy, pond & flying dragonflies
+    const orbit = this.elapsedTime * 0.14;
+    this.camera.position.set(Math.sin(orbit) * 13.5, 4.1 + Math.sin(this.elapsedTime * 0.35) * 0.35, Math.cos(orbit) * 12.0 + 1.5);
+    this.camera.lookAt(-0.5, 1.35, -1.0);
+  }
+
+  private recordSpeciesCatch(id: SpeciesId, isPerfect: boolean): boolean {
+    const entry = this.saveData.species[id];
+    const isNewSpecies = !entry.discovered;
+    entry.discovered = true;
+    entry.count++;
+    if (!entry.firstCaughtAt) entry.firstCaughtAt = new Date().toISOString();
+    if (isPerfect) {
+      entry.bestQuality = 'Sempurna';
+    } else if (!entry.bestQuality) {
+      entry.bestQuality = 'Biasa';
+    }
+    this.saveData.totalCaught++;
+    return isNewSpecies;
+  }
 
   private checkMissionProgress(): void {
     const reward = (pts: number, msg: string) => {
@@ -483,24 +693,35 @@ export class GameEngine {
       case 0:
         return `Misi 1/5: Isi Toples di lincak (${Math.min(2, this.totalCaught)}/2 capung)`;
       case 1:
-        return 'Misi 2/5: Tahan Spasi/Klik → lepas di cincin emas (Tangkapan Sempurna!)';
+        return 'Misi 2/5: Tahan Spasi/Klik → lepas di cincin emas (Sempurna!)';
       case 2:
-        return 'Misi 3/5: Naik ke Jembatan Kayu Empang & tangkap Capung Biru!';
+        return 'Misi 3/5: Naik ke Jembatan Empang & tangkap Capung Biru!';
       case 3:
         return 'Misi 4/5: Raih Kombo x3 atau tangkap Capung Ungu saat senja!';
       case 4:
-        return 'Misi 5/5: Tangkap Capung Pelangi sebelum Bedug Magrib!';
+        return 'Misi 5/5: Tangkap Capung Pelangi sebelum Magrib!';
       default:
-        return 'Semua misi selesai! Kumpulkan skor tertinggi sebelum Magrib!';
+        return 'Semua misi selesai! Kejar skor tertinggi sebelum Magrib!';
     }
+  }
+
+  private projectToScreen(worldPos: THREE.Vector3): { x: number; y: number } {
+    this.projVec.copy(worldPos).project(this.camera);
+    const x = (this.projVec.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-this.projVec.y * 0.5 + 0.5) * window.innerHeight;
+    return {
+      x: Math.min(window.innerWidth - 80, Math.max(80, x)),
+      y: Math.min(window.innerHeight - 100, Math.max(100, y)),
+    };
   }
 
   private handleCatchHit(caught: SpeciesDefinition, isPerfect: boolean): void {
     if (isPerfect) {
       this.perfectCatches++;
-      this.hitStopTimer = 0.16;
+      this.hitStopTimer = 0.11;
       this.audio.playPerfectChime();
     } else {
+      this.hitStopTimer = 0.06;
       this.player.consumeSap(1);
     }
 
@@ -513,24 +734,52 @@ export class GameEngine {
     this.score += pts;
     this.totalCaught++;
     this.speciesCaught[caught.id]++;
-    this.allTimeSpeciesCaught[caught.id]++;
-    if (this.score > this.highScore) this.highScore = this.score;
+    const isNewSpecies = this.recordSpeciesCatch(caught.id, isPerfect);
+
+    if (this.score > this.saveData.highScore) {
+      this.saveData.highScore = this.score;
+      this.isNewRecord = true;
+    }
+    if (this.bestCombo > this.saveData.bestCombo) {
+      this.saveData.bestCombo = this.bestCombo;
+    }
     if (caught.id === 'biru' && this.env.isOverPier(this.player.position.x, this.player.position.z)) {
       this.caughtBlueFromPier = true;
     }
 
     this.player.showCaughtOnTip(caught.bodyColor);
     this.env.addCaughtDragonflyToJar(caught);
-    this.saveProgress();
+    writeSave(this.saveData);
     this.checkMissionProgress();
 
-    this.audio.playCatch(this.combo, caught.id === 'pelangi');
-    this.callbacks.onToast(
-      isPerfect
-        ? `🌟 SEMPURNA! ${caught.name} (+${pts} poin • Getah utuh!)`
-        : `🎯 ${caught.name} (+${pts} poin${this.combo > 1 ? ` • Kombo x${this.combo}` : ''})`,
-      caught.id === 'pelangi' || isPerfect ? 'rainbow' : 'normal',
+    try {
+      navigator.vibrate?.(isPerfect ? [25, 30, 35] : 25);
+    } catch {
+      // Ignore
+    }
+
+    const screen = this.projectToScreen(this.player.getStickTipWorldPosition());
+    const floatLabel = isPerfect
+      ? `+${pts} SEMPURNA!${this.combo > 1 ? ` x${this.combo}` : ''}`
+      : `+${pts}${this.combo > 1 ? ` x${this.combo}` : ''}`;
+    this.callbacks.onFloatingScore?.(
+      floatLabel,
+      screen.x,
+      screen.y,
+      caught.id === 'pelangi' ? 'rainbow' : isPerfect ? 'perfect' : 'normal',
     );
+
+    this.audio.playCatch(this.combo, caught.id === 'pelangi');
+    if (isNewSpecies) {
+      this.callbacks.onToast(`📖 Spesies Baru! ${caught.name} masuk Buku Catatan`, 'rainbow');
+    } else {
+      this.callbacks.onToast(
+        isPerfect
+          ? `🌟 SEMPURNA! ${caught.name} (+${pts} • Getah utuh!)`
+          : `🎯 ${caught.name} (+${pts}${this.combo > 1 ? ` • Kombo x${this.combo}` : ''})`,
+        caught.id === 'pelangi' || isPerfect ? 'rainbow' : 'normal',
+      );
+    }
   }
 
   private stepSimulation(dt: number): void {
@@ -538,7 +787,7 @@ export class GameEngine {
     this.dayTimer += dt;
     const dayProgress = Math.min(1, this.dayTimer / DAY_DURATION_SECONDS);
 
-    // Wind Gust Event ("Hembusan Angin Sore") every ~32s for 8s
+    // Wind Gust Event ("Hembusan Angin Sore")
     this.windTimer -= dt;
     if (!this.windActive && this.windTimer <= 0) {
       this.windActive = true;
@@ -556,6 +805,11 @@ export class GameEngine {
 
     const inputState = this.input.sample();
     this.cameraYaw += inputState.cameraYawDelta;
+    this.cameraPitch = THREE.MathUtils.clamp(
+      this.cameraPitch + inputState.cameraPitchDelta,
+      -0.32,
+      0.52,
+    );
 
     const nearTree = this.env.isNearTree(this.player.position.x, this.player.position.z);
 
@@ -566,7 +820,7 @@ export class GameEngine {
       }
     }
 
-    // Hold-to-Stalk Focus Catch vs Quick Tap Swing!
+    // Hold-to-Stalk Focus Catch vs Quick Tap Swing
     if (inputState.catchHeld && this.player.sapCharges > 0 && !nearTree) {
       this.holdDuration += dt;
       if (this.holdDuration >= 0.22) {
@@ -575,7 +829,6 @@ export class GameEngine {
           this.focusCycleTime = 0;
         }
         this.focusCycleTime += dt;
-        // Oscillate ring 0..1 smoothly with sweet spot in 0.68..0.94
         const p = Math.min(1, (this.focusCycleTime % 0.95) / 0.85);
         this.focusInSweetSpot = p >= 0.68 && p <= 0.94;
       }
@@ -589,11 +842,10 @@ export class GameEngine {
         this.holdDuration = 0;
         if (this.player.triggerSwing()) this.audio.playSwing();
       } else {
-        // Quick tap swing
         this.pendingPerfectCatch = false;
         this.holdDuration = 0;
         if (this.player.sapCharges <= 0 && !nearTree) {
-          this.callbacks.onToast('Getah kering! Oles lagi di Pohon Nangka [E]', 'warn');
+          this.callbacks.onToast('Getah habis! Oles lagi di Pohon Nangka [E]', 'warn');
         } else if (this.player.triggerSwing()) {
           this.audio.playSwing();
         }
@@ -601,13 +853,14 @@ export class GameEngine {
     } else if (inputState.catchPressed && !inputState.catchHeld) {
       this.pendingPerfectCatch = false;
       if (this.player.sapCharges <= 0 && !nearTree) {
-        this.callbacks.onToast('Getah kering! Oles lagi di Pohon Nangka [E]', 'warn');
+        this.callbacks.onToast('Getah habis! Oles lagi di Pohon Nangka [E]', 'warn');
       } else if (this.player.triggerSwing()) {
         this.audio.playSwing();
       }
     }
 
     this.player.setFocusMode(this.focusActive);
+    this.audio.setFocusMuffle(this.focusActive);
 
     const nearestInfo = this.dragonflies.getClosestDragonflyInfo(this.player.position, this.cameraYaw);
     const lookTarget = nearestInfo.distance < 8.5 ? nearestInfo.position : null;
@@ -617,19 +870,23 @@ export class GameEngine {
 
     this.player.update(dt, inputState, this.cameraYaw, lookTarget, () => {
       const tip = this.player.getStickTipWorldPosition();
-      const radiusBonus = this.pendingPerfectCatch ? 0.65 : 0.0;
+      const sapFreshBonus = this.player.sapCharges >= 4 ? 0.12 : 0;
+      const radiusBonus = (this.pendingPerfectCatch ? 0.65 : 0.0) + sapFreshBonus;
       const caught = this.dragonflies.tryCatchAt(tip, this.player.getCatchRadius() + radiusBonus);
       if (caught) {
         this.handleCatchHit(caught, this.pendingPerfectCatch);
       } else if (this.pendingPerfectCatch) {
-        // Generous fallback: check within 2.5m of boy when releasing on sweet spot
         const fallbackCaught = this.dragonflies.tryCatchAt(
           this.player.position.clone().add(new THREE.Vector3(0, 0.9, 0)),
           2.5,
         );
         if (fallbackCaught) {
           this.handleCatchHit(fallbackCaught, true);
+        } else {
+          this.dragonflies.startleNearby(tip, 3.4, () => this.audio.playStartle());
         }
+      } else {
+        this.dragonflies.startleNearby(tip, 3.0, () => this.audio.playStartle());
       }
       this.pendingPerfectCatch = false;
     });
@@ -655,6 +912,7 @@ export class GameEngine {
         Math.hypot(this.player.position.x - b.x, this.player.position.z - b.z) < b.radius + 0.35 &&
         this.player.tryBushSnag()
       ) {
+        this.audio.playBushSnag();
         this.callbacks.onToast('Aduh! Lidi tersangkut semak, getah berkurang!', 'warn');
       }
     }
@@ -696,7 +954,9 @@ export class GameEngine {
 
     if (dayProgress >= 1 && !this.dayEnded) {
       this.dayEnded = true;
-      this.saveProgress();
+      this.saveData.sessionsPlayed++;
+      this.audio.setFocusMuffle(false);
+      writeSave(this.saveData);
       this.emitHud();
       this.callbacks.onDayEnd(this.buildSnapshot());
     }
@@ -745,16 +1005,20 @@ export class GameEngine {
     }
 
     const p = this.player.position;
+    let targetFov = 50;
+
     if (this.portraitCam) {
+      targetFov = 38;
       const faceYaw = this.player.getFacingAngle();
       this.desiredCamPos.set(
         p.x + Math.sin(faceYaw) * 1.9,
-        p.y + 1.10,
+        p.y + 1.1,
         p.z + Math.cos(faceYaw) * 1.9,
       );
       this.desiredLookAt.set(p.x, p.y + 0.92, p.z);
       this.post.setDofTarget(true, 1.9);
     } else if (this.focusActive) {
+      targetFov = 41;
       const faceYaw = this.player.getFacingAngle();
       this.desiredCamPos.set(
         p.x - Math.sin(faceYaw) * 2.85 + Math.cos(faceYaw) * 0.65,
@@ -764,20 +1028,32 @@ export class GameEngine {
       this.desiredLookAt.set(p.x + Math.sin(faceYaw) * 1.4, p.y + 1.0, p.z + Math.cos(faceYaw) * 1.4);
       this.post.setDofTarget(true, 3.2);
     } else if (this.player.isDipping() && nearTree) {
+      targetFov = 44;
       const angle = Math.atan2(p.x - TREE_POS.x, p.z - TREE_POS.z);
-      this.desiredCamPos.set(p.x + Math.sin(angle + 0.5) * 3.0, p.y + 1.4, p.z + Math.cos(angle + 0.5) * 3.0);
+      this.desiredCamPos.set(
+        p.x + Math.sin(angle + 0.5) * 3.0,
+        p.y + 1.4,
+        p.z + Math.cos(angle + 0.5) * 3.0,
+      );
       this.desiredLookAt.set(TREE_POS.x, p.y + 1.05, TREE_POS.z);
       this.post.setDofTarget(true, 3.0);
     } else {
       const crouchOffset = this.player.stance === 'crouch' ? -0.55 : 0;
       const dist = this.player.stance === 'crouch' ? 4.4 : 5.4;
+      const pitchOffset = Math.sin(this.cameraPitch) * 1.8;
       this.desiredCamPos.set(
         p.x + Math.sin(this.cameraYaw) * dist,
-        p.y + 2.35 + crouchOffset,
+        p.y + 2.35 + crouchOffset + pitchOffset,
         p.z + Math.cos(this.cameraYaw) * dist,
       );
       this.desiredLookAt.set(p.x, p.y + 1.0, p.z);
       this.post.setDofTarget(false, 6.0);
+    }
+
+    const fovNext = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-10 * dt));
+    if (Math.abs(fovNext - this.camera.fov) > 0.02) {
+      this.camera.fov = fovNext;
+      this.camera.updateProjectionMatrix();
     }
 
     const alpha = 1 - Math.exp(-8.5 * dt);
@@ -834,7 +1110,6 @@ export class GameEngine {
   private renderFrame(dt: number): void {
     this.env.water.renderReflection(this.renderer, this.scene, this.camera);
     this.post.render(dt);
-    // Lazily recount scene meshes/triangles at most once per second (no per-frame traversal!)
     this.statsAccum += dt;
     if (this.statsAccum >= 1.0) {
       this.statsAccum = 0;
@@ -844,8 +1119,12 @@ export class GameEngine {
         if ((obj as THREE.Mesh).isMesh && obj.visible) {
           calls++;
           const mesh = obj as THREE.Mesh;
-          const idxCount = mesh.geometry.index ? mesh.geometry.index.count : (mesh.geometry.attributes.position?.count ?? 0);
-          const mult = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).count : 1;
+          const idxCount = mesh.geometry.index
+            ? mesh.geometry.index.count
+            : (mesh.geometry.attributes.position?.count ?? 0);
+          const mult = (mesh as THREE.InstancedMesh).isInstancedMesh
+            ? (mesh as THREE.InstancedMesh).count
+            : 1;
           tris += Math.round((idxCount / 3) * mult);
         }
       });
@@ -860,34 +1139,53 @@ export class GameEngine {
     const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
     const mm = String(totalMinutes % 60).padStart(2, '0');
     const phaseLabel =
-      dayProgress < 0.35 ? 'Sore Cerah' : dayProgress < 0.65 ? 'Golden Hour' : dayProgress < 0.88 ? 'Senja Jingga' : 'Magrib';
+      dayProgress < 0.35
+        ? 'Sore Cerah'
+        : dayProgress < 0.65
+          ? 'Golden Hour'
+          : dayProgress < 0.875
+            ? 'Jingga Senja'
+            : 'Menjelang Magrib';
 
     const nearTree = this.env.isNearTree(this.player.position.x, this.player.position.z);
     let promptText: string | null = null;
     if (nearTree) {
-      promptText = '[E] Oles Getah Nangka Segar';
+      promptText = '[E] Oles Getah di Pohon Nangka';
     } else if (this.player.sapCharges === 0) {
-      promptText = 'Getah habis! Kembali ke Pohon Nangka [E]';
+      promptText = 'Getah habis! [E] Oles Getah di Pohon Nangka';
     } else if (this.focusActive) {
       promptText = this.focusInSweetSpot
         ? '✨ LEPAS SEKARANG! (Tangkapan Sempurna 2x!)'
         : 'Tahan napas... tunggu cincin emas!';
     }
 
+    const allTimeSpeciesCaught: Record<SpeciesId, number> = {
+      merah: this.saveData.species.merah.count,
+      biru: this.saveData.species.biru.count,
+      hijau: this.saveData.species.hijau.count,
+      kuning: this.saveData.species.kuning.count,
+      ungu: this.saveData.species.ungu.count,
+      pelangi: this.saveData.species.pelangi.count,
+    };
+
     const focusProgress = this.focusActive ? Math.min(1, (this.focusCycleTime % 0.95) / 0.85) : 0;
+    const rawNoise = this.player.getNoiseFactor();
+    const noiseLevel = THREE.MathUtils.clamp(rawNoise / 1.35, 0.12, 1.0);
 
     return {
       score: this.score,
-      highScore: this.highScore,
+      highScore: this.saveData.highScore,
       combo: this.combo,
       bestCombo: this.bestCombo,
       totalCaught: this.totalCaught,
       perfectCatches: this.perfectCatches,
       speciesCaught: { ...this.speciesCaught },
-      allTimeSpeciesCaught: { ...this.allTimeSpeciesCaught },
+      allTimeSpeciesCaught,
       sapCharges: this.player.sapCharges,
       maxSapCharges: MAX_SAP_CHARGES,
       stance: this.player.stance,
+      noiseLevel,
+      nearTree,
       dayProgress,
       clockText: `${hh}:${mm}`,
       phaseLabel,
@@ -906,7 +1204,12 @@ export class GameEngine {
       drawCalls: this.lastSceneCalls,
       triangles: this.lastSceneTris,
       dpr: this.renderer.getPixelRatio(),
+      isNewRecord: this.isNewRecord,
     };
+  }
+
+  public getDiscoveredCount(): number {
+    return getDiscoveredCount(this.saveData);
   }
 
   private emitHud(): void {
@@ -914,6 +1217,8 @@ export class GameEngine {
   }
 
   public dispose(): void {
+    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     window.removeEventListener('resize', this.handleResize);
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.env.water.dispose();

@@ -1,12 +1,12 @@
 {
-  "name": "Tangkap Capung: Getah Pohon",
+  "name": "Tangkap Capung — Getah Pohon Nangka",
   "short_name": "Tangkap Capung",
-  "description": "Game 3D berburu capung sore kampung menggunakan lidi bergetah pohon nangka sebelum magrib.",
+  "description": "Game 3D berburu capung sore kampung RT 04 (1997) menggunakan lidi bergetah pohon nangka sebelum magrib.",
   "start_url": "./",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#1a120d",
-  "theme_color": "#d97736",
+  "theme_color": "#1a120d",
   "icons": [
     {
       "src": "./icon.svg",

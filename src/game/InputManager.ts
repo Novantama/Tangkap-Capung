@@ -1,5 +1,14 @@
 import type { InputState, MovementStance } from './types';
 
+function applyRadialDeadzone(x: number, y: number, deadzone: number): [number, number, number] {
+  const mag = Math.hypot(x, y);
+  if (mag <= deadzone) return [0, 0, 0];
+  const scaled = Math.min(1, (mag - deadzone) / (1 - deadzone));
+  const nx = (x / mag) * scaled;
+  const ny = (y / mag) * scaled;
+  return [nx, ny, scaled];
+}
+
 export class InputManager {
   private keys = new Set<string>();
   private catchQueued = false;
@@ -7,6 +16,10 @@ export class InputManager {
   private catchReleased = false;
   private dipQueued = false;
   private cameraYawDelta = 0;
+  private cameraPitchDelta = 0;
+
+  private sensitivity = 1.0;
+  private invertY = false;
 
   // Touch joystick state
   private joyActive = false;
@@ -15,21 +28,35 @@ export class InputManager {
   private joyOriginY = 0;
   private joyX = 0;
   private joyY = 0;
+  private touchCrouchToggle = false;
   private readonly joyMaxRadius = 44;
 
-  // Gamepad previous button states for edge trigger
+  // Touch right-zone free camera drag
+  private lookActive = false;
+  private lookPointerId: number | null = null;
+  private lastLookX = 0;
+  private lastLookY = 0;
+
+  // Gamepad previous button states for edge triggers
   private prevGamepadCatch = false;
   private prevGamepadDip = false;
+  private prevGamepadPhoto = false;
+  private prevGamepadBook = false;
+  private prevGamepadPause = false;
 
-  // Mouse drag for subtle camera orbit
+  // Mouse drag for camera orbit
   private isDraggingCamera = false;
   private lastPointerX = 0;
+  private lastPointerY = 0;
   private canvas: HTMLCanvasElement;
   private joyKnob: HTMLElement | null;
+  private joyBase: HTMLElement | null = null;
 
   public onToggleBook?: () => void;
   public onToggleDebug?: () => void;
   public onTogglePortraitCam?: () => void;
+  public onTogglePause?: () => void;
+  public onDeviceChange?: (device: 'keyboard' | 'touch' | 'gamepad') => void;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -42,6 +69,23 @@ export class InputManager {
     this.bindKeyboard();
     this.bindMouse();
     this.bindTouchControls();
+    this.bindGamepadEvents();
+  }
+
+  public setSensitivity(sens: number): void {
+    this.sensitivity = Math.min(2.2, Math.max(0.4, sens));
+  }
+
+  public setInvertY(invert: boolean): void {
+    this.invertY = invert;
+  }
+
+  private bindGamepadEvents(): void {
+    window.addEventListener('gamepadconnected', () => this.onDeviceChange?.('gamepad'));
+    window.addEventListener('gamepaddisconnected', () => {
+      const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      this.onDeviceChange?.(isTouch ? 'touch' : 'keyboard');
+    });
   }
 
   private bindKeyboard(): void {
@@ -60,7 +104,10 @@ export class InputManager {
         this.onToggleBook?.();
       } else if (code === 'KeyV') {
         this.onTogglePortraitCam?.();
-      } else if (code === 'F3') {
+      } else if (code === 'Escape') {
+        e.preventDefault();
+        this.onTogglePause?.();
+      } else if (code === 'F3' || (code === 'KeyD' && e.shiftKey)) {
         e.preventDefault();
         this.onToggleDebug?.();
       }
@@ -77,6 +124,7 @@ export class InputManager {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.catchHeld = false;
+      this.isDraggingCamera = false;
     });
   }
 
@@ -88,14 +136,19 @@ export class InputManager {
       } else if (e.button === 2) {
         this.isDraggingCamera = true;
         this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
       }
     });
 
     window.addEventListener('mousemove', (e) => {
       if (!this.isDraggingCamera) return;
       const dx = e.clientX - this.lastPointerX;
+      const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
-      this.cameraYawDelta -= dx * 0.005;
+      this.lastPointerY = e.clientY;
+      this.cameraYawDelta -= dx * 0.005 * this.sensitivity;
+      const ySign = this.invertY ? -1 : 1;
+      this.cameraPitchDelta += dy * 0.003 * this.sensitivity * ySign;
     });
 
     window.addEventListener('mouseup', (e) => {
@@ -112,23 +165,32 @@ export class InputManager {
 
   private bindTouchControls(): void {
     const joyZone = document.getElementById('joystick-zone');
-    const joyBase = joyZone?.querySelector('.joystick-base') as HTMLElement | null;
+    this.joyBase = (joyZone?.querySelector('.joystick-base') as HTMLElement | null) ?? null;
+    const lookZone = document.getElementById('touch-look-zone');
     const btnCatch = document.getElementById('touch-catch');
     const btnDip = document.getElementById('touch-dip');
+    const btnPhoto = document.getElementById('touch-photo');
+    const btnCrouch = document.getElementById('touch-crouch-toggle');
 
-    if (joyBase) {
-      joyBase.addEventListener('pointerdown', (e) => {
+    if (this.joyBase) {
+      const base = this.joyBase;
+      base.addEventListener('pointerdown', (e) => {
         document.body.classList.add('is-touch');
+        this.onDeviceChange?.('touch');
         this.joyActive = true;
         this.joyPointerId = e.pointerId;
-        const rect = joyBase.getBoundingClientRect();
+        const rect = base.getBoundingClientRect();
         this.joyOriginX = rect.left + rect.width / 2;
         this.joyOriginY = rect.top + rect.height / 2;
-        joyBase.setPointerCapture(e.pointerId);
+        try {
+          base.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic pointer events
+        }
         this.updateJoystick(e.clientX, e.clientY);
       });
 
-      joyBase.addEventListener('pointermove', (e) => {
+      base.addEventListener('pointermove', (e) => {
         if (!this.joyActive || e.pointerId !== this.joyPointerId) return;
         this.updateJoystick(e.clientX, e.clientY);
       });
@@ -139,23 +201,81 @@ export class InputManager {
         this.joyPointerId = null;
         this.joyX = 0;
         this.joyY = 0;
+        base.dataset.stance = 'walk';
         if (this.joyKnob) {
           this.joyKnob.style.transform = 'translate(-50%, -50%)';
         }
       };
 
-      joyBase.addEventListener('pointerup', endJoy);
-      joyBase.addEventListener('pointercancel', endJoy);
+      base.addEventListener('pointerup', endJoy);
+      base.addEventListener('pointercancel', endJoy);
     }
 
+    // Right dual-zone free camera look
+    if (lookZone) {
+      lookZone.addEventListener('pointerdown', (e) => {
+        if (e.target !== lookZone) return;
+        this.lookActive = true;
+        this.lookPointerId = e.pointerId;
+        this.lastLookX = e.clientX;
+        this.lastLookY = e.clientY;
+        try {
+          lookZone.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+      });
+
+      lookZone.addEventListener('pointermove', (e) => {
+        if (!this.lookActive || e.pointerId !== this.lookPointerId) return;
+        const dx = e.clientX - this.lastLookX;
+        const dy = e.clientY - this.lastLookY;
+        this.lastLookX = e.clientX;
+        this.lastLookY = e.clientY;
+        this.cameraYawDelta -= dx * 0.0065 * this.sensitivity;
+        const ySign = this.invertY ? -1 : 1;
+        this.cameraPitchDelta += dy * 0.0035 * this.sensitivity * ySign;
+      });
+
+      const endLook = (e: PointerEvent) => {
+        if (e.pointerId !== this.lookPointerId) return;
+        this.lookActive = false;
+        this.lookPointerId = null;
+      };
+      lookZone.addEventListener('pointerup', endLook);
+      lookZone.addEventListener('pointercancel', endLook);
+    }
+
+    // Holdable catch button (press-and-hold = Tahan Napas, release = Tempel!)
     btnCatch?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.catchQueued = true;
+      if (!this.catchHeld) this.catchQueued = true;
+      this.catchHeld = true;
+      btnCatch.classList.add('is-held');
     });
+    const endCatch = (e: PointerEvent) => {
+      e.preventDefault();
+      if (this.catchHeld) this.catchReleased = true;
+      this.catchHeld = false;
+      btnCatch?.classList.remove('is-held');
+    };
+    btnCatch?.addEventListener('pointerup', endCatch);
+    btnCatch?.addEventListener('pointercancel', endCatch);
 
     btnDip?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.dipQueued = true;
+    });
+
+    btnPhoto?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.onTogglePortraitCam?.();
+    });
+
+    btnCrouch?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.touchCrouchToggle = !this.touchCrouchToggle;
+      btnCrouch.classList.toggle('is-active', this.touchCrouchToggle);
     });
   }
 
@@ -171,6 +291,16 @@ export class InputManager {
     this.joyX = nx;
     this.joyY = ny;
 
+    const mag = Math.hypot(nx, ny);
+    if (this.joyBase) {
+      this.joyBase.dataset.stance =
+        this.touchCrouchToggle || (mag > 0.05 && mag < 0.52)
+          ? 'crouch'
+          : mag > 0.88
+            ? 'run'
+            : 'walk';
+    }
+
     if (this.joyKnob) {
       const px = nx * this.joyMaxRadius;
       const py = ny * this.joyMaxRadius;
@@ -182,6 +312,8 @@ export class InputManager {
     let moveX = 0;
     let moveZ = 0;
     let analogMagnitude: number | null = null;
+    let gpCrouch = false;
+    let gpRun = false;
 
     // 1. Keyboard
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveZ -= 1;
@@ -189,40 +321,69 @@ export class InputManager {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
 
-    if (this.keys.has('KeyQ')) this.cameraYawDelta += 0.025;
-    if (this.keys.has('KeyR')) this.cameraYawDelta -= 0.025;
+    if (this.keys.has('KeyQ')) this.cameraYawDelta += 0.025 * this.sensitivity;
+    if (this.keys.has('KeyR')) this.cameraYawDelta -= 0.025 * this.sensitivity;
 
-    // 2. Touch Joystick (overrides keyboard if active)
+    // 2. Touch Joystick
     if (this.joyActive && Math.hypot(this.joyX, this.joyY) > 0.06) {
       moveX = this.joyX;
       moveZ = this.joyY;
       analogMagnitude = Math.min(1, Math.hypot(this.joyX, this.joyY));
     }
 
-    // 3. Gamepad API (Xbox / PS / Switch Bluetooth)
+    // 3. Bluetooth Gamepad API with 0.15 radial deadzone
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const pad of pads) {
       if (!pad) continue;
-      const lx = Math.abs(pad.axes[0] ?? 0) > 0.14 ? pad.axes[0] : 0;
-      const ly = Math.abs(pad.axes[1] ?? 0) > 0.14 ? pad.axes[1] : 0;
-      const mag = Math.min(1, Math.hypot(lx, ly));
-      if (mag > 0.14) {
+      const [lx, ly, lMag] = applyRadialDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0, 0.15);
+      if (lMag > 0) {
         moveX = lx;
         moveZ = ly;
-        analogMagnitude = mag;
+        analogMagnitude = lMag;
       }
 
-      const rx = Math.abs(pad.axes[2] ?? 0) > 0.18 ? pad.axes[2] : 0;
-      if (rx !== 0) {
-        this.cameraYawDelta -= rx * 0.032;
+      const [rx, ry, rMag] = applyRadialDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, 0.15);
+      if (rMag > 0) {
+        this.cameraYawDelta -= rx * 0.036 * this.sensitivity;
+        const ySign = this.invertY ? -1 : 1;
+        this.cameraPitchDelta += ry * 0.018 * this.sensitivity * ySign;
       }
 
+      // RT (7) or A (0) => Holdable Tahan Napas & Tempel
       const gpCatch = Boolean(pad.buttons[0]?.pressed || pad.buttons[7]?.pressed);
-      const gpDip = Boolean(pad.buttons[2]?.pressed || pad.buttons[3]?.pressed);
-      if (gpCatch && !this.prevGamepadCatch) this.catchQueued = true;
-      if (gpDip && !this.prevGamepadDip) this.dipQueued = true;
+      if (gpCatch && !this.prevGamepadCatch) {
+        this.catchQueued = true;
+        this.catchHeld = true;
+      } else if (!gpCatch && this.prevGamepadCatch) {
+        this.catchReleased = true;
+        this.catchHeld = false;
+      }
       this.prevGamepadCatch = gpCatch;
+
+      // LT (6) or B (1) => Mengendap
+      gpCrouch = Boolean(pad.buttons[6]?.pressed || pad.buttons[1]?.pressed);
+      // LB (4) or L3 (10) => Lari
+      gpRun = Boolean(pad.buttons[4]?.pressed || pad.buttons[10]?.pressed);
+
+      // X (2) => Oles Getah
+      const gpDip = Boolean(pad.buttons[2]?.pressed);
+      if (gpDip && !this.prevGamepadDip) this.dipQueued = true;
       this.prevGamepadDip = gpDip;
+
+      // Y (3) => Mode Potret
+      const gpPhoto = Boolean(pad.buttons[3]?.pressed);
+      if (gpPhoto && !this.prevGamepadPhoto) this.onTogglePortraitCam?.();
+      this.prevGamepadPhoto = gpPhoto;
+
+      // Select/Back (8) => Buku Koleksi
+      const gpBook = Boolean(pad.buttons[8]?.pressed);
+      if (gpBook && !this.prevGamepadBook) this.onToggleBook?.();
+      this.prevGamepadBook = gpBook;
+
+      // Start (9) => Pause
+      const gpPause = Boolean(pad.buttons[9]?.pressed);
+      if (gpPause && !this.prevGamepadPause) this.onTogglePause?.();
+      this.prevGamepadPause = gpPause;
       break;
     }
 
@@ -233,16 +394,19 @@ export class InputManager {
     }
     const magnitude = analogMagnitude !== null ? analogMagnitude : Math.min(1, rawMag);
 
-    // Determine stance:
-    // - Analog tilt < 0.55 => automatic tiptoe crouch! (exact GDD design)
-    // - Keyboard: C/ControlLeft => crouch, Shift => run, otherwise walk
     let stance: MovementStance = 'walk';
-    if (this.keys.has('KeyC') || this.keys.has('ControlLeft') || this.keys.has('ControlRight')) {
+    if (
+      gpCrouch ||
+      this.touchCrouchToggle ||
+      this.keys.has('KeyC') ||
+      this.keys.has('ControlLeft') ||
+      this.keys.has('ControlRight')
+    ) {
       stance = 'crouch';
-    } else if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) {
+    } else if (gpRun || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) {
       stance = 'run';
     } else if (analogMagnitude !== null && magnitude > 0.05) {
-      if (analogMagnitude < 0.56) {
+      if (analogMagnitude < 0.52) {
         stance = 'crouch';
       } else if (analogMagnitude > 0.88) {
         stance = 'run';
@@ -261,12 +425,14 @@ export class InputManager {
       catchReleased: this.catchReleased,
       dipPressed: this.dipQueued,
       cameraYawDelta: this.cameraYawDelta,
+      cameraPitchDelta: this.cameraPitchDelta,
     };
 
     this.catchQueued = false;
     this.catchReleased = false;
     this.dipQueued = false;
     this.cameraYawDelta = 0;
+    this.cameraPitchDelta = 0;
     return state;
   }
 }

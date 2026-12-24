@@ -113,7 +113,7 @@ function placeExactModel(
 
 export class Environment {
   public readonly group = new THREE.Group();
-  public readonly water = new WaterSystem();
+  public readonly water: WaterSystem;
   public readonly flowerPerches: THREE.Vector3[] = [];
   public readonly lotusPerches: THREE.Vector3[] = [];
   public readonly reedCenters: THREE.Vector2[] = [];
@@ -133,7 +133,8 @@ export class Environment {
   private readonly hangingKites: THREE.Object3D[] = [];
   private jarCount = 0;
 
-  constructor() {
+  constructor(supportsHalfFloat = true) {
+    this.water = new WaterSystem(supportsHalfFloat);
     this.reedCenters.push(
       new THREE.Vector2(-10.5, 6.5),
       new THREE.Vector2(9.5, 8.5),

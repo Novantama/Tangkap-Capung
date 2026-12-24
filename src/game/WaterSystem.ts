@@ -41,11 +41,11 @@ export class WaterSystem {
   private planarEnabled = false;
   private frameCounter = 0;
 
-  constructor() {
+  constructor(supportsHalfFloat = true) {
     this.reflectRT = new THREE.WebGLRenderTarget(256, 256, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
-      type: THREE.HalfFloatType,
+      type: supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
       depthBuffer: true,
     });
 
@@ -239,20 +239,25 @@ export class WaterSystem {
     const prevLocalClip = renderer.localClippingEnabled;
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
 
-    this.mesh.visible = false;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.localClippingEnabled = true;
-    renderer.clippingPlanes = [this.clipPlane];
-    renderer.setRenderTarget(this.reflectRT);
-    renderer.clear();
-    renderer.render(scene, this.reflectCam);
-
-    // Restore renderer state cleanly
-    renderer.clippingPlanes = prevClip;
-    renderer.localClippingEnabled = prevLocalClip;
-    renderer.shadowMap.autoUpdate = prevShadowAuto;
-    renderer.setRenderTarget(prevTarget);
-    this.mesh.visible = true;
+    try {
+      this.mesh.visible = false;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.localClippingEnabled = true;
+      renderer.clippingPlanes = [this.clipPlane];
+      renderer.setRenderTarget(this.reflectRT);
+      renderer.clear();
+      renderer.render(scene, this.reflectCam);
+    } catch (err) {
+      console.warn('[WaterSystem] Planar reflection disabled after error:', err);
+      this.setPlanarEnabled(false);
+    } finally {
+      // Restore renderer state cleanly
+      renderer.clippingPlanes = prevClip;
+      renderer.localClippingEnabled = prevLocalClip;
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
+      renderer.setRenderTarget(prevTarget);
+      this.mesh.visible = true;
+    }
   }
 
   public dispose(): void {

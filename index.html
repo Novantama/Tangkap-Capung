@@ -4,24 +4,50 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#d97736" />
+    <meta name="theme-color" content="#1a120d" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <title>Tangkap Capung: Getah Pohon</title>
+    <title>Tangkap Capung — Getah Pohon Nangka</title>
   </head>
   <body>
     <div id="game-root">
       <canvas id="game-canvas"></canvas>
 
-      <!-- Start Overlay -->
-      <div id="start-screen" class="overlay visible">
-        <div class="card hero-card">
+      <!-- Start Overlay (sits above live 3D golden-hour orbit diorama) -->
+      <div id="start-screen" class="overlay start-overlay visible">
+        <div class="start-top-bar">
+          <div id="start-record-badge" class="record-chip">
+            Rekor: <strong id="start-high-score">0</strong> • Koleksi:
+            <strong id="start-species-count">0/6</strong> Spesies
+          </div>
+          <div class="start-quick-actions">
+            <button id="start-btn-book" class="quick-pill" title="Buku Catatan Capung (B)">
+              📖 Buku Koleksi
+            </button>
+            <button id="start-btn-audio" class="quick-pill" title="Suara On/Off">
+              🔊 Suara
+            </button>
+            <select
+              id="start-select-quality"
+              class="quick-select"
+              aria-label="Kualitas Grafis"
+              title="Kualitas Grafis"
+            >
+              <option value="low">Grafis: Rendah</option>
+              <option value="medium">Grafis: Sedang</option>
+              <option value="high" selected>Grafis: Tinggi</option>
+              <option value="ultra">Grafis: Ultra</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card hero-card start-card">
           <div class="hero-banner">
-            <img src="./assets/hero-poster.jpg" alt="Tangkap Capung: Getah Pohon Key Art" />
+            <img src="./assets/hero-poster.jpg" alt="Tangkap Capung: Getah Pohon Nangka Key Art" />
             <div class="hero-banner-fade"></div>
           </div>
           <div class="badge">KAMPUNG RT 04 • SORE 1997 • EDISI SKALA 1:1</div>
@@ -31,7 +57,15 @@
             Mengendap pelan di rumput sore, oleskan getah nangka di ujung lidi, lalu tempelkan ke
             enam spesies capung sebelum langit berubah magrib!
           </p>
-          <div class="controls-preview">
+
+          <!-- Adaptive Control Guide Tabs -->
+          <div class="ctrl-tabs" role="tablist" aria-label="Panduan Kontrol">
+            <button class="ctrl-tab active" data-ctrl-tab="keyboard" role="tab">⌨️ Keyboard</button>
+            <button class="ctrl-tab" data-ctrl-tab="touch" role="tab">📱 Sentuh</button>
+            <button class="ctrl-tab" data-ctrl-tab="gamepad" role="tab">🎮 Gamepad</button>
+          </div>
+
+          <div class="controls-preview" id="ctrl-panel-keyboard">
             <div class="ctrl-item">
               <span class="kbd">WASD / Panah</span>
               <span>Jalan</span>
@@ -45,37 +79,123 @@
               <span>Lari</span>
             </div>
             <div class="ctrl-item">
-              <span class="kbd">Spasi / Klik</span>
-              <span>Tempel Lidi</span>
+              <span class="kbd">Tahan Spasi / Klik</span>
+              <span>Tahan Napas &amp; Bidik</span>
             </div>
             <div class="ctrl-item">
               <span class="kbd">E</span>
-              <span>Oles Getah</span>
+              <span>Oles Getah Nangka</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">V</span>
+              <span>Mode Potret 1997</span>
             </div>
             <div class="ctrl-item">
               <span class="kbd">B</span>
               <span>Buku Koleksi</span>
             </div>
+            <div class="ctrl-item">
+              <span class="kbd">Esc</span>
+              <span>Jeda &amp; Pengaturan</span>
+            </div>
           </div>
-          <p class="touch-note">
-            Mendukung otomatis <strong>Keyboard &amp; Mouse</strong>, <strong>Layar Sentuh</strong>,
-            dan <strong>Gamepad Bluetooth</strong>.
-          </p>
+
+          <div class="controls-preview hidden" id="ctrl-panel-touch">
+            <div class="ctrl-item">
+              <span class="kbd">Joystick Kiri</span>
+              <span>Dorong pelan = Mengendap</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">Geser Kanan</span>
+              <span>Putar Kamera</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">Tahan 🎯 Tempel</span>
+              <span>Tahan Napas &amp; Lepas</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">🍯 Oles</span>
+              <span>Ambil Getah Nangka</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">🤫</span>
+              <span>Toggle Mengendap</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">📷</span>
+              <span>Mode Potret</span>
+            </div>
+          </div>
+
+          <div class="controls-preview hidden" id="ctrl-panel-gamepad">
+            <div class="ctrl-item">
+              <span class="kbd">Analog Kiri</span>
+              <span>Gerak (Deadzone 15%)</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">Analog Kanan</span>
+              <span>Kamera</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">RT / A</span>
+              <span>Tahan Napas &amp; Tempel</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">LT / B</span>
+              <span>Mengendap</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">LB / L3</span>
+              <span>Lari</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">X / Y</span>
+              <span>Oles Getah / Potret</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">Select</span>
+              <span>Buku Koleksi</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">Start</span>
+              <span>Jeda &amp; Pengaturan</span>
+            </div>
+          </div>
+
+          <!-- Real Loading Progress -->
+          <div id="start-loading" class="start-loading">
+            <div class="loading-track">
+              <div id="start-loading-fill" class="loading-fill"></div>
+            </div>
+            <div id="start-loading-text" class="loading-text">Menyiapkan Kampung RT 04... 0%</div>
+          </div>
+
+          <!-- Friendly WebGL Error Boundary Panel -->
+          <div id="webgl-error-panel" class="webgl-error-panel hidden" role="alert">
+            <strong>Grafis 3D Tidak Dapat Dimulai</strong>
+            <p id="webgl-error-text">
+              Perangkat atau browser ini belum mengaktifkan akselerasi WebGL.
+            </p>
+            <button id="btn-retry-boot" class="btn-secondary" type="button">
+              Muat Ulang Permainan
+            </button>
+          </div>
+
           <button id="btn-start" class="btn-primary">Mulai Berburu Sore</button>
         </div>
       </div>
 
-      <!-- HUD -->
+      <!-- HUD (Clean 4-Zone Layout) -->
       <div id="hud" class="hud hidden">
         <div class="hud-top">
-          <!-- Left: Score, Combo, Species -->
+          <!-- Left: Score, Combo (highlighted when >=2), Species -->
           <div class="hud-panel score-panel">
             <div class="stat-block">
               <span class="stat-label">SKOR</span>
               <span id="hud-score" class="stat-value">0</span>
             </div>
-            <div class="stat-divider"></div>
-            <div class="stat-block">
+            <div class="stat-divider" id="hud-combo-divider"></div>
+            <div class="stat-block combo-block hidden" id="hud-combo-block">
               <span class="stat-label">KOMBO</span>
               <span id="hud-combo" class="stat-value combo-value">x0</span>
             </div>
@@ -95,21 +215,20 @@
             <div class="time-bar-track">
               <div id="hud-time-fill" class="time-bar-fill"></div>
             </div>
-            <div id="hud-quest" class="quest-line">Misi: Tangkap Capung Merah di bunga (0/2)</div>
+            <div id="hud-quest" class="quest-line">Misi 1/5: Isi Toples di lincak (0/2 capung)</div>
           </div>
 
-          <!-- Right: Buttons -->
-          <div class="hud-actions">
-            <button id="btn-quality" class="icon-btn" title="Ganti Kualitas Grafis (Ultra/Tinggi/Imbang/Hemat)">
-              ⚙️ <span id="hud-quality-label">Tinggi</span>
-            </button>
+          <!-- Right: Max 3 Essential Buttons -->
+          <div class="hud-actions" id="hud-actions">
             <button id="btn-book" class="icon-btn" title="Buku Koleksi (B)">
               📖 <span>Koleksi</span>
             </button>
-            <button id="btn-cam" class="icon-btn" title="Kamera Potret Bokeh (V)">📷</button>
-            <button id="btn-bloom" class="icon-btn" title="HDR Bloom On/Off">✨</button>
-            <button id="btn-audio" class="icon-btn" title="Suara On/Off">🔊</button>
-            <button id="btn-debug" class="icon-btn" title="Info Performa (F3)">⚡</button>
+            <button id="btn-cam" class="icon-btn" title="Mode Potret 1997 (V)">
+              📷 <span>Potret</span>
+            </button>
+            <button id="btn-pause" class="icon-btn" title="Jeda &amp; Pengaturan (Esc)">
+              ⏸ <span>Jeda</span>
+            </button>
           </div>
         </div>
 
@@ -125,10 +244,13 @@
         <!-- Contextual prompt banner -->
         <div id="action-prompt" class="action-prompt hidden"></div>
 
+        <!-- Floating Score Popups -->
+        <div id="floating-score-layer" class="floating-score-layer"></div>
+
         <!-- Toast feedback -->
         <div id="toast-container" class="toast-container"></div>
 
-        <!-- Debug overlay -->
+        <!-- Debug overlay (only via ?debug=1, F3, or Shift+D) -->
         <div id="debug-panel" class="debug-panel hidden">
           <div>FPS: <span id="dbg-fps">60</span></div>
           <div>Grafis: <span id="dbg-quality">high</span></div>
@@ -139,12 +261,15 @@
           <div>Capung Aktif: <span id="dbg-bugs">0</span></div>
         </div>
 
-        <!-- Bottom Left: Stance & Sap Meter -->
+        <!-- Bottom: Stance + Stealth Noise Meter & Sap Meter -->
         <div class="hud-bottom">
           <div class="hud-panel sap-panel">
             <div class="stance-row">
               <span id="hud-stance" class="stance-badge walk">🚶 Jalan</span>
               <span id="hud-sap-label" class="sap-status">Getah Segar</span>
+            </div>
+            <div class="noise-meter" aria-label="Tingkat Kebisingan">
+              <div id="hud-noise-fill" class="noise-fill"></div>
             </div>
             <div id="hud-sap-drops" class="sap-drops" aria-label="Kesegaran Getah">
               <span class="drop active"></span>
@@ -155,25 +280,116 @@
             </div>
           </div>
 
-          <div class="hud-hint-bar">
+          <div id="hud-hint-bar" class="hud-hint-bar">
             <span><strong>C/Ctrl</strong> Mengendap</span> •
             <span><strong>Tahan Spasi/Klik</strong> Bidik Sempurna</span> •
             <span><strong>E</strong> Oles Getah</span> •
-            <span><strong>V</strong> Potret</span>
+            <span><strong>V</strong> Potret</span> •
+            <span><strong>Esc</strong> Jeda</span>
           </div>
         </div>
 
-        <!-- Touch Controls (shown on touch devices or small viewports) -->
+        <!-- Dual-Zone Touch Controls -->
         <div id="touch-controls" class="touch-controls">
+          <div id="touch-look-zone" class="touch-look-zone" aria-label="Area Geser Kamera"></div>
           <div id="joystick-zone" class="joystick-zone">
-            <div class="joystick-base">
+            <button id="touch-crouch-toggle" class="touch-mini-btn" title="Toggle Mengendap">🤫</button>
+            <div class="joystick-base" data-stance="walk">
               <div id="joystick-knob" class="joystick-knob"></div>
             </div>
-            <span class="joystick-label">Geser pelan = Mengendap</span>
+            <span class="joystick-label">Dorong pelan = Mengendap</span>
           </div>
           <div class="touch-buttons">
+            <button id="touch-photo" class="touch-mini-btn" title="Mode Potret">📷</button>
             <button id="touch-dip" class="touch-btn secondary">🍯 Oles</button>
             <button id="touch-catch" class="touch-btn primary">🎯 Tempel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1997 Analog Camera Viewfinder Overlay (Mode Potret V) -->
+      <div id="photo-overlay" class="photo-overlay hidden">
+        <div class="vf-bracket vf-tl"></div>
+        <div class="vf-bracket vf-tr"></div>
+        <div class="vf-bracket vf-bl"></div>
+        <div class="vf-bracket vf-br"></div>
+        <div class="photo-top-info">MODE POTRET ANALOG • KAMPUNG RT 04</div>
+        <div class="photo-date-stamp">'97 08 17</div>
+        <div class="photo-actions">
+          <button id="btn-photo-snap" class="btn-primary photo-btn">📸 Unduh Foto PNG</button>
+          <button id="btn-photo-exit" class="btn-secondary photo-btn">✕ Kembali [V]</button>
+        </div>
+      </div>
+
+      <!-- Context Lost Recovery Banner -->
+      <div id="context-lost-banner" class="context-lost-banner hidden" role="alert">
+        Konteks WebGL terputus. Mencoba memulihkan grafis 3D...
+      </div>
+
+      <!-- Pause & Settings Modal (Esc) -->
+      <div id="pause-modal" class="overlay hidden">
+        <div class="card pause-card">
+          <div class="modal-header">
+            <div>
+              <h2>Jeda Permainan</h2>
+              <p class="modal-sub">Waktu sore &amp; simulasi capung sedang dibekukan</p>
+            </div>
+            <button id="btn-pause-close" class="close-btn" aria-label="Tutup">✕</button>
+          </div>
+
+          <div class="settings-list">
+            <label class="setting-row">
+              <span>🔊 Volume Suasana / BGM</span>
+              <div class="setting-ctrl">
+                <input id="opt-bgm" type="range" min="0" max="100" value="70" />
+                <span id="opt-bgm-val">70%</span>
+              </div>
+            </label>
+            <label class="setting-row">
+              <span>🔔 Volume Efek (SFX)</span>
+              <div class="setting-ctrl">
+                <input id="opt-sfx" type="range" min="0" max="100" value="85" />
+                <span id="opt-sfx-val">85%</span>
+              </div>
+            </label>
+            <label class="setting-row">
+              <span>🔇 Bisu Cepat (Mute)</span>
+              <input id="opt-mute" type="checkbox" class="setting-toggle" />
+            </label>
+            <label class="setting-row">
+              <span>🖥️ Kualitas Grafis</span>
+              <select id="opt-quality" class="quick-select">
+                <option value="low">Rendah</option>
+                <option value="medium">Sedang</option>
+                <option value="high">Tinggi</option>
+                <option value="ultra">Ultra</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>✨ Efek Bloom HDR</span>
+              <input id="opt-bloom" type="checkbox" class="setting-toggle" checked />
+            </label>
+            <label class="setting-row">
+              <span>🎯 Sensitivitas Kamera</span>
+              <div class="setting-ctrl">
+                <input id="opt-sens" type="range" min="40" max="220" value="100" />
+                <span id="opt-sens-val">1.0x</span>
+              </div>
+            </label>
+            <label class="setting-row">
+              <span>↕️ Balik Sumbu Y Kamera</span>
+              <input id="opt-invert-y" type="checkbox" class="setting-toggle" />
+            </label>
+            <label class="setting-row">
+              <span>💡 Tampilkan Bantuan Kontrol</span>
+              <input id="opt-show-hints" type="checkbox" class="setting-toggle" checked />
+            </label>
+          </div>
+
+          <div class="pause-actions">
+            <button id="btn-pause-resume" class="btn-primary">Lanjutkan</button>
+            <button id="btn-pause-restart" class="btn-secondary">Ulangi Sore Ini</button>
+            <button id="btn-pause-menu" class="btn-secondary">Kembali ke Menu Awal</button>
           </div>
         </div>
       </div>
@@ -196,6 +412,7 @@
       <div id="end-screen" class="overlay hidden">
         <div class="card hero-card">
           <div class="badge magrib-badge">AZAN MAGRIB • WAKTUNYA PULANG</div>
+          <div id="end-record-badge" class="badge record-new-badge hidden">🏆 REKOR BARU!</div>
           <h2>Sore yang Seru!</h2>
           <p class="desc">
             Langit kampung sudah berubah ungu magrib. Ini hasil buruanmu hari ini:
@@ -219,6 +436,7 @@
             </div>
           </div>
           <div class="end-actions">
+            <button id="btn-download-card" class="btn-secondary">🖼️ Unduh Kartu Hasil Sore</button>
             <button id="btn-end-book" class="btn-secondary">Lihat Buku Koleksi</button>
             <button id="btn-restart" class="btn-primary">Main Sore Lagi</button>
           </div>

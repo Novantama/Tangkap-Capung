@@ -10,13 +10,14 @@ import {
   type SpeciesId,
 } from './types';
 
-type BugState = 'perched' | 'patrol' | 'fleeing' | 'respawn';
+type BugState = 'perched' | 'alert' | 'cruising' | 'fleeing' | 'respawn';
 
 interface DragonflyInstance {
   species: SpeciesDefinition;
   position: THREE.Vector3;
   yaw: number;
   state: BugState;
+  prevState: 'perched' | 'cruising';
   homePos: THREE.Vector3;
   targetPos: THREE.Vector3;
   velocity: THREE.Vector3;
@@ -25,6 +26,7 @@ interface DragonflyInstance {
   alertLevel: number;
   zigPhase: number;
   modelGroup: THREE.Group | null;
+  isFallbackMesh: boolean;
   wings: THREE.Object3D[];
   bodyMat: THREE.MeshPhysicalMaterial | null;
   glintSprite: THREE.Sprite | null;
@@ -136,8 +138,115 @@ export class DragonflyManager {
   public attachDragonflyGLB(gltf: GLTF): void {
     this.glbTemplate = gltf.scene;
     for (const d of this.dragonflies) {
-      if (!d.modelGroup) this.mountGlbOnDragonfly(d);
+      if (!d.modelGroup || d.isFallbackMesh) {
+        this.disposeModelGroup(d);
+        this.mountGlbOnDragonfly(d);
+      }
     }
+  }
+
+  private disposeModelGroup(d: DragonflyInstance): void {
+    if (!d.modelGroup) return;
+    this.modelRoot.remove(d.modelGroup);
+    d.modelGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (d.isFallbackMesh) mesh.geometry.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) m.dispose();
+      } else if ((obj as THREE.Sprite).isSprite) {
+        (obj as THREE.Sprite).material.dispose();
+      }
+    });
+    d.modelGroup = null;
+    d.wings = [];
+    d.bodyMat = null;
+    d.glintSprite = null;
+    d.alertSprite = null;
+    d.isFallbackMesh = false;
+  }
+
+  private mountProceduralFallback(d: DragonflyInstance): void {
+    const g = new THREE.Group();
+    const s = SPECIES_SCALE[d.species.id] ?? 1.1;
+    g.scale.setScalar(s);
+
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: d.species.bodyColor,
+      emissive: d.species.iridescent ? d.species.accentColor : d.species.bodyColor,
+      emissiveIntensity: d.species.id === 'pelangi' ? 1.1 : 0.2,
+      roughness: 0.25,
+      metalness: 0.55,
+      clearcoat: 0.9,
+    });
+    const wingMat = new THREE.MeshPhysicalMaterial({
+      color: d.species.wingColor,
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.15,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    const thorax = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.032, 4, 8), bodyMat);
+    thorax.rotation.x = Math.PI / 2;
+    g.add(thorax);
+
+    const abdomen = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.005, 0.11, 6), bodyMat);
+    abdomen.rotation.x = Math.PI / 2;
+    abdomen.position.set(0, 0, -0.068);
+    g.add(abdomen);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), bodyMat);
+    head.position.set(0, 0.004, 0.034);
+    g.add(head);
+
+    const wings: THREE.Object3D[] = [];
+    const makeWing = (name: string, side: number, zOff: number, len: number) => {
+      const pivot = new THREE.Object3D();
+      pivot.name = name;
+      pivot.position.set(side * 0.01, 0.012, zOff);
+      const blade = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.024), wingMat);
+      blade.rotation.x = -Math.PI / 2;
+      blade.position.x = side * (len * 0.5);
+      pivot.add(blade);
+      g.add(pivot);
+      wings.push(pivot);
+    };
+    makeWing('ForeWing_L', -1, 0.01, 0.088);
+    makeWing('ForeWing_R', 1, 0.01, 0.088);
+    makeWing('HindWing_L', -1, -0.014, 0.078);
+    makeWing('HindWing_R', 1, -0.014, 0.078);
+
+    const glint = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.glintTex,
+        color: d.species.id === 'pelangi' ? 0xfef08a : d.species.accentColor,
+        transparent: true,
+        opacity: d.species.id === 'pelangi' ? 0.85 : 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    glint.scale.setScalar(d.species.id === 'pelangi' ? 0.42 : 0.24);
+    glint.position.set(0, 0.03, 0);
+    g.add(glint);
+
+    const alertSp = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: this.alertTex, transparent: true, depthWrite: false }),
+    );
+    alertSp.scale.setScalar(0.16);
+    alertSp.position.set(0, 0.2, 0);
+    alertSp.visible = false;
+    g.add(alertSp);
+
+    d.modelGroup = g;
+    d.isFallbackMesh = true;
+    d.wings = wings;
+    d.bodyMat = bodyMat;
+    d.glintSprite = glint;
+    d.alertSprite = alertSp;
+    this.modelRoot.add(g);
   }
 
   private mountGlbOnDragonfly(d: DragonflyInstance): void {
@@ -214,6 +323,7 @@ export class DragonflyManager {
     g.add(alertSp);
 
     d.modelGroup = g;
+    d.isFallbackMesh = false;
     d.wings = wings;
     d.bodyMat = bodyMat;
     d.glintSprite = glint;
@@ -230,7 +340,7 @@ export class DragonflyManager {
 
   public reset(): void {
     for (const d of this.dragonflies) {
-      if (d.modelGroup) this.modelRoot.remove(d.modelGroup);
+      this.disposeModelGroup(d);
     }
     this.dragonflies = [];
     this.particles = [];
@@ -243,11 +353,14 @@ export class DragonflyManager {
     if (this.dragonflies.length >= MAX_BUGS) return;
     const species = SPECIES_MAP[speciesId];
     const homePos = this.pickHabitatSpot(speciesId);
+    const startState: 'perched' | 'cruising' =
+      speciesId === 'merah' || speciesId === 'hijau' ? 'perched' : 'cruising';
     const inst: DragonflyInstance = {
       species,
       position: homePos.clone(),
       yaw: Math.random() * Math.PI * 2,
-      state: speciesId === 'merah' || speciesId === 'hijau' ? 'perched' : 'patrol',
+      state: startState,
+      prevState: startState,
       homePos: homePos.clone(),
       targetPos: homePos.clone(),
       velocity: new THREE.Vector3(),
@@ -256,13 +369,38 @@ export class DragonflyManager {
       alertLevel: 0,
       zigPhase: Math.random() * Math.PI * 2,
       modelGroup: null,
+      isFallbackMesh: false,
       wings: [],
       bodyMat: null,
       glintSprite: null,
       alertSprite: null,
     };
-    if (this.glbTemplate) this.mountGlbOnDragonfly(inst);
+    if (this.glbTemplate) {
+      this.mountGlbOnDragonfly(inst);
+    } else {
+      this.mountProceduralFallback(inst);
+    }
     this.dragonflies.push(inst);
+  }
+
+  public startleNearby(pos: THREE.Vector3, radius: number, onStartle?: () => void): number {
+    let startled = 0;
+    for (const d of this.dragonflies) {
+      if (d.state === 'respawn' || d.state === 'fleeing') continue;
+      const dist = Math.hypot(d.position.x - pos.x, d.position.z - pos.z);
+      if (dist <= radius) {
+        d.alertLevel = 1;
+        d.state = 'fleeing';
+        d.timer = 2.0;
+        const ax = d.position.x - pos.x;
+        const az = d.position.z - pos.z;
+        const len = Math.hypot(ax, az) || 1;
+        d.velocity.set((ax / len) * d.species.fleeSpeed, 1.4, (az / len) * d.species.fleeSpeed);
+        startled++;
+      }
+    }
+    if (startled > 0) onStartle?.();
+    return startled;
   }
 
   private pickHabitatSpot(id: SpeciesId): THREE.Vector3 {
@@ -397,20 +535,24 @@ export class DragonflyManager {
           d.targetPos.copy(d.homePos);
           d.position.copy(d.homePos);
           d.alertLevel = 0;
-          d.state = d.species.id === 'merah' || d.species.id === 'hijau' ? 'perched' : 'patrol';
+          const nextState: 'perched' | 'cruising' =
+            d.species.id === 'merah' || d.species.id === 'hijau' ? 'perched' : 'cruising';
+          d.state = nextState;
+          d.prevState = nextState;
           d.timer = 2.0 + Math.random() * 2.5;
         }
         continue;
       }
 
-      const flutterRate = d.state === 'perched' ? (d.alertLevel > 0.35 ? 24 : 5) : 42;
+      const flutterRate =
+        d.state === 'alert' ? 28 : d.state === 'perched' ? 5 : 42;
       d.wingPhase += dt * flutterRate;
 
       const distPlayer = Math.hypot(d.position.x - playerPos.x, d.position.z - playerPos.z);
       const effectiveRadius = d.species.awarenessRadius * playerNoise;
 
       if (d.state !== 'fleeing') {
-        if (distPlayer < effectiveRadius) {
+        if (playerNoise > 0.01 && distPlayer < effectiveRadius) {
           const urgency = (1 - distPlayer / effectiveRadius) * (playerNoise > 0.9 ? 2.4 : 0.92);
           d.alertLevel = Math.min(1, d.alertLevel + dt * urgency);
           if (d.alertLevel >= 1) {
@@ -421,21 +563,31 @@ export class DragonflyManager {
             const len = Math.hypot(awayX, awayZ) || 1;
             d.velocity.set((awayX / len) * d.species.fleeSpeed, 1.5, (awayZ / len) * d.species.fleeSpeed);
             onStartle?.();
+          } else if (d.alertLevel >= 0.35 && d.state !== 'alert') {
+            d.prevState = d.state === 'perched' ? 'perched' : 'cruising';
+            d.state = 'alert';
           }
         } else {
           d.alertLevel = Math.max(0, d.alertLevel - dt * 0.72);
+          if (d.state === 'alert' && d.alertLevel < 0.25) {
+            d.state = d.prevState;
+          }
         }
       }
 
-      if (d.state === 'perched') {
-        d.position.y = d.homePos.y + Math.sin(elapsedTime * 3 + d.zigPhase) * 0.025;
-        d.timer -= dt;
-        if (d.timer <= 0) {
-          d.state = 'patrol';
-          d.targetPos.copy(this.pickHabitatSpot(d.species.id));
-          d.timer = 3.0 + Math.random() * 3.0;
+      if (d.state === 'perched' || d.state === 'alert') {
+        const shiver = d.state === 'alert' ? 0.045 : 0.025;
+        d.position.y = d.homePos.y + Math.sin(elapsedTime * (d.state === 'alert' ? 8 : 3) + d.zigPhase) * shiver;
+        if (d.state === 'perched') {
+          d.timer -= dt;
+          if (d.timer <= 0) {
+            d.state = 'cruising';
+            d.prevState = 'cruising';
+            d.targetPos.copy(this.pickHabitatSpot(d.species.id));
+            d.timer = 3.0 + Math.random() * 3.0;
+          }
         }
-      } else if (d.state === 'patrol') {
+      } else if (d.state === 'cruising') {
         d.timer -= dt;
         d.zigPhase += dt * (d.species.id === 'kuning' ? 6.5 : 2.6);
 
@@ -456,6 +608,7 @@ export class DragonflyManager {
             d.homePos.copy(this.pickHabitatSpot(d.species.id));
             d.targetPos.copy(d.homePos);
             d.state = 'perched';
+            d.prevState = 'perched';
             d.timer = 2.8 + Math.random() * 3.0;
           } else {
             d.targetPos.copy(this.pickHabitatSpot(d.species.id));
