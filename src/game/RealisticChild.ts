@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createClothTexture } from './ProceduralTextures';
+import { loadHyperPBRTexture } from './NanoBananaTextures';
 
 export interface ChildRigHandles {
   root: THREE.Group;
@@ -15,36 +15,41 @@ export interface ChildRigHandles {
 
 /**
  * Builds an anatomically proportioned ~1.38m 10-year-old Indonesian child character
- * using the Nano Banana photorealistic front face albedo (`public/assets/child-face-front.jpg`)
- * projected cleanly onto a sculpted 3D anatomical head (cheekbones, nose bridge/tip, lips, chin, ears),
- * paired with warm subsurface skin sheen, cloth weave t-shirt & shorts, and curved red cap.
+ * powered by Nano Banana hyper-realistic PBR textures:
+ * - Real front face albedo + auto-derived skin-pore Sobel normal & roughness (`child-face-front.jpg`)
+ * - Real knitted cotton jersey t-shirt & cap fabric PBR (`cloth-teal.jpg`)
  */
 export function buildRealisticChildRig(): ChildRigHandles {
   const root = new THREE.Group();
-  const texLoader = new THREE.TextureLoader();
 
-  // Load Nano Banana photorealistic 10-year-old Indonesian child face texture!
-  const facePhotoTex = texLoader.load('./assets/child-face-front.jpg');
-  facePhotoTex.colorSpace = THREE.SRGBColorSpace;
-  facePhotoTex.anisotropy = 4;
+  const facePbr = loadHyperPBRTexture('./assets/child-face-front.jpg', {
+    normalStrength: 0.75,
+    baseRoughness: 0.56,
+    roughnessVariance: 0.22,
+  });
 
-  const shirtTex = createClothTexture('#0d7a7c', 'rgba(6, 48, 52, 0.25)');
-  const shortsTex = createClothTexture('#382f28', 'rgba(18, 12, 10, 0.28)');
-  const capTex = createClothTexture('#b82d22', 'rgba(84, 14, 10, 0.25)');
+  const clothPbr = loadHyperPBRTexture('./assets/cloth-teal.jpg', {
+    repeatX: 2,
+    repeatY: 2,
+    normalStrength: 1.5,
+    baseRoughness: 0.86,
+    roughnessVariance: 0.22,
+  });
 
-  // Unreal-style photorealistic skin PBR material mapped with Nano Banana real child face
   const faceSkinMat = new THREE.MeshPhysicalMaterial({
-    map: facePhotoTex,
-    roughness: 0.56,
+    map: facePbr.map,
+    normalMap: facePbr.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: facePbr.roughnessMap,
+    roughness: 0.58,
     metalness: 0.0,
-    sheen: 0.32,
+    sheen: 0.34,
     sheenRoughness: 0.72,
     sheenColor: new THREE.Color(0xff9b7a),
     clearcoat: 0.08,
     clearcoatRoughness: 0.5,
   });
 
-  // Skin tone carefully color-matched to `child-face-front.jpg` (warm Indonesian sawo matang)
   const bodySkinMat = new THREE.MeshPhysicalMaterial({
     color: 0xc58b64,
     roughness: 0.6,
@@ -55,24 +60,27 @@ export function buildRealisticChildRig(): ChildRigHandles {
   });
 
   const shirtMat = new THREE.MeshStandardMaterial({
-    map: shirtTex.map,
-    bumpMap: shirtTex.bumpMap,
-    bumpScale: 0.012,
-    roughness: 0.86,
-  });
-
-  const shortsMat = new THREE.MeshStandardMaterial({
-    map: shortsTex.map,
-    bumpMap: shortsTex.bumpMap,
-    bumpScale: 0.014,
+    map: clothPbr.map,
+    normalMap: clothPbr.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: clothPbr.roughnessMap,
     roughness: 0.88,
   });
 
+  const shortsMat = new THREE.MeshStandardMaterial({
+    normalMap: clothPbr.normalMap,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: clothPbr.roughnessMap,
+    color: 0x3b322b,
+    roughness: 0.9,
+  });
+
   const capMat = new THREE.MeshStandardMaterial({
-    map: capTex.map,
-    bumpMap: capTex.bumpMap,
-    bumpScale: 0.015,
-    roughness: 0.78,
+    normalMap: clothPbr.normalMap,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: clothPbr.roughnessMap,
+    color: 0xb83024,
+    roughness: 0.8,
   });
 
   const hairMat = new THREE.MeshStandardMaterial({

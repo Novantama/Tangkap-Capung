@@ -1,13 +1,10 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
-  createBambooTexture,
-  createBananaLeafTexture,
-  createBarkTextures,
-  createFernTexture,
-  createLeafSprigTexture,
-  createTaroLeafTexture,
-  createTerrainTextures,
-} from './ProceduralTextures';
+  loadCutoutBotanicalTexture,
+  loadHyperPBRTexture,
+} from './NanoBananaTextures';
+import { createLeafSprigTexture } from './ProceduralTextures';
 import {
   POND_CENTER,
   POND_RADIUS,
@@ -23,30 +20,26 @@ export interface BushCollider {
 }
 
 /**
- * Shared heightfield for undulating kampung terrain + sunken lotus pond basin.
+ * Shared heightfield for undulating Indonesian kampung terrain + sunken lotus pond basin.
  */
 export function getTerrainHeight(x: number, z: number): number {
   const distPond = Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z);
   const distTree = Math.hypot(x - TREE_POS.x, z - TREE_POS.z);
 
-  // Natural rolling tropical hills outside the central yard
   let h =
     Math.sin(x * 0.14) * Math.cos(z * 0.13) * 0.24 +
     Math.sin((x + z) * 0.08) * 0.16;
 
-  // Raised gentle mound around the iconic Jackfruit Tree roots
   if (distTree < 5.0) {
     const t = 1 - distTree / 5.0;
     h += t * t * 0.38;
   }
 
-  // Smooth sunken basin for the Lotus Pond (water plane sits at y = 0.0)
   if (distPond < POND_RADIUS + 2.4) {
     const t = Math.max(0, 1 - distPond / (POND_RADIUS + 2.4));
     h = THREE.MathUtils.lerp(h, -0.82, t * t);
   }
 
-  // Distant rising hillside beyond bamboo fence
   const distCenter = Math.hypot(x, z);
   if (distCenter > WORLD_RADIUS) {
     const rim = (distCenter - WORLD_RADIUS) / 14;
@@ -77,6 +70,29 @@ export class Environment {
   private sapGlowMesh!: THREE.Mesh;
   private canopyGroup = new THREE.Group();
 
+  // Shared Nano Banana Hyper-Realistic PBR texture sets
+  private readonly barkPbr = loadHyperPBRTexture('./assets/jackfruit-bark.jpg', {
+    repeatX: 2,
+    repeatY: 3,
+    normalStrength: 3.4,
+    baseRoughness: 0.88,
+    roughnessVariance: 0.25,
+  });
+  private readonly bambooPbr = loadHyperPBRTexture('./assets/bamboo-fence.jpg', {
+    repeatX: 36,
+    repeatY: 1,
+    normalStrength: 3.0,
+    baseRoughness: 0.72,
+    roughnessVariance: 0.28,
+  });
+  private readonly bambooBenchPbr = loadHyperPBRTexture('./assets/bamboo-fence.jpg', {
+    repeatX: 2,
+    repeatY: 1,
+    normalStrength: 2.6,
+    baseRoughness: 0.68,
+    roughnessVariance: 0.24,
+  });
+
   constructor() {
     this.waterUniforms = {
       uTime: { value: 0 },
@@ -87,7 +103,7 @@ export class Environment {
 
     this.godRayUniforms = {
       uSunColor: { value: new THREE.Color(0xffe0a3) },
-      uIntensity: { value: 0.22 },
+      uIntensity: { value: 0.18 },
     };
 
     this.reedCenters.push(
@@ -111,14 +127,14 @@ export class Environment {
 
   private buildSculptedTerrain(): void {
     const size = (WORLD_RADIUS + 20) * 2;
-    const terrainGeo = new THREE.PlaneGeometry(size, size, 88, 88);
+    const terrainGeo = new THREE.PlaneGeometry(size, size, 92, 92);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const pos = terrainGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const colGrass = new THREE.Color(0x9cb37c);
-    const colSoil = new THREE.Color(0xb89c78);
-    const colPondBed = new THREE.Color(0x6e5f45);
+    const colBase = new THREE.Color(0xffffff);
+    const colSoil = new THREE.Color(0xcab495);
+    const colPondBed = new THREE.Color(0x706247);
     const tmp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -130,18 +146,14 @@ export class Environment {
       const dPond = Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z);
       const dTree = Math.hypot(x - TREE_POS.x, z - TREE_POS.z);
 
-      tmp.copy(colGrass);
+      tmp.copy(colBase);
       if (dPond < POND_RADIUS + 2.2) {
         const t = 1 - Math.min(1, Math.max(0, (dPond - POND_RADIUS * 0.7) / 2.8));
-        tmp.lerp(colPondBed, t * 0.9);
+        tmp.lerp(colPondBed, t * 0.85);
       }
       if (dTree < 4.5) {
         const t = 1 - dTree / 4.5;
-        tmp.lerp(colSoil, t * 0.65);
-      }
-      // Subtle footpath from spawn to pond & jackfruit tree
-      if (Math.hypot(x, z - 4) < 2.8) {
-        tmp.lerp(colSoil, 0.35);
+        tmp.lerp(colSoil, t * 0.48);
       }
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
@@ -151,11 +163,20 @@ export class Environment {
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
 
-    const terrainTex = createTerrainTextures();
+    // Hyper-realistic Nano Banana kampung ground PBR texture + auto Sobel Normal & Roughness!
+    const terrainPbr = loadHyperPBRTexture('./assets/terrain-kampung.jpg', {
+      repeatX: 16,
+      repeatY: 16,
+      normalStrength: 2.8,
+      baseRoughness: 0.86,
+      roughnessVariance: 0.3,
+    });
+
     const groundMat = new THREE.MeshStandardMaterial({
-      map: terrainTex.map,
-      bumpMap: terrainTex.bumpMap,
-      bumpScale: 0.08,
+      map: terrainPbr.map,
+      normalMap: terrainPbr.normalMap,
+      normalScale: new THREE.Vector2(1.45, 1.45),
+      roughnessMap: terrainPbr.roughnessMap,
       vertexColors: true,
       roughness: 0.92,
       metalness: 0.0,
@@ -166,12 +187,28 @@ export class Environment {
   }
 
   private buildLotusPond(): void {
-    // Mossy volcanic river stones lining the lotus pond bank
-    const stoneGeo = new THREE.DodecahedronGeometry(0.55, 1);
+    // Real Poly Haven CC0 photogrammetry riverbed rock PBR (Diffuse + Normal + Roughness)
+    const texLoader = new THREE.TextureLoader();
+    const rockDiff = texLoader.load('./assets/cc0/rock_diff.jpg');
+    rockDiff.colorSpace = THREE.SRGBColorSpace;
+    const rockNor = texLoader.load('./assets/cc0/rock_nor.jpg');
+    const rockRough = texLoader.load('./assets/cc0/rock_rough.jpg');
+    [rockDiff, rockNor, rockRough].forEach((t) => {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(2, 2);
+      t.anisotropy = 4;
+    });
+
+    const stoneGeo = new THREE.DodecahedronGeometry(0.56, 2);
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: 0x5c584e,
-      roughness: 0.84,
-      metalness: 0.05,
+      map: rockDiff,
+      normalMap: rockNor,
+      normalScale: new THREE.Vector2(1.8, 1.8),
+      roughnessMap: rockRough,
+      color: 0xbec4b2,
+      roughness: 0.85,
+      metalness: 0.04,
     });
     const stoneCount = 28;
     const stones = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneCount);
@@ -191,7 +228,7 @@ export class Environment {
     }
     this.group.add(stones);
 
-    // Unreal-style Fresnel reflective water with underwater caustic shimmer & sun-path glitter
+    // Unreal-style Fresnel reflective kampung pond water with warm reflections & caustics
     const waterGeo = new THREE.CircleGeometry(POND_RADIUS + 0.4, 42);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.ShaderMaterial({
@@ -221,25 +258,23 @@ export class Environment {
           float w2 = sin((p.x - p.y) * 4.4 + uTime * 2.6);
           float w3 = sin(length(vUv - 0.5) * 28.0 - uTime * 2.1) * 0.35;
 
-          vec3 normal = normalize(vec3((w1 + w2) * 0.09, 1.0, (w2 + w3) * 0.09));
+          vec3 normal = normalize(vec3((w1 + w2) * 0.08, 1.0, (w2 + w3) * 0.08));
           vec3 viewDir = normalize(cameraPosition - vWorldPos);
-          float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.2);
+          float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.0);
 
-          // Caustic glow on shallow translucent pond bed
           float caustic = smoothstep(0.45, 0.95, abs(sin(p.x * 3.6 + uTime) * cos(p.y * 3.4 - uTime * 1.2)));
           vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-          float spec = pow(max(dot(normal, halfVec), 0.0), 64.0) * 2.1;
+          float spec = pow(max(dot(normal, halfVec), 0.0), 68.0) * 2.2;
 
           float radial = length(vUv - 0.5) * 2.0;
-          vec3 deepCol = vec3(0.03, 0.14, 0.16);
-          vec3 shallowCol = vec3(0.11, 0.24, 0.20) + vec3(0.12, 0.16, 0.08) * caustic;
-          vec3 waterCol = mix(deepCol, shallowCol, smoothstep(0.45, 0.98, radial));
+          vec3 deepCol = vec3(0.05, 0.14, 0.11);
+          vec3 shallowCol = vec3(0.14, 0.21, 0.13) + vec3(0.14, 0.16, 0.07) * caustic;
+          vec3 waterCol = mix(deepCol, shallowCol, smoothstep(0.42, 0.98, radial));
 
-          // Sky Fresnel reflection + golden sunset specular glitter
-          vec3 col = mix(waterCol, uSkyColor * 0.68, 0.25 + fresnel * 0.62);
+          vec3 col = mix(waterCol, uSkyColor * 0.72, 0.24 + fresnel * 0.65);
           col += uSunColor * spec;
 
-          float alpha = mix(0.88, 0.48, smoothstep(0.76, 1.0, radial));
+          float alpha = mix(0.88, 0.45, smoothstep(0.76, 1.0, radial));
           gl_FragColor = vec4(col, alpha);
         }
       `,
@@ -248,54 +283,109 @@ export class Environment {
     water.position.set(POND_CENTER.x, 0.0, POND_CENTER.z);
     this.group.add(water);
 
-    // Lotus pads & blooming multi-petal lotus flowers
-    const padGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.035, 16, 1, false, 0.2, Math.PI * 1.88);
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x266b28, roughness: 0.42 });
-    const lotusGeo = new THREE.ConeGeometry(0.24, 0.26, 7);
-    lotusGeo.rotateX(Math.PI);
-    const lotusMat = new THREE.MeshStandardMaterial({
-      color: 0xf472b6,
-      emissive: 0x831843,
-      emissiveIntensity: 0.18,
-      roughness: 0.35,
+    // Hyper-realistic Nano Banana macro lotus lily pads (real veins, V-notch & water beads!)
+    const padCutout = loadCutoutBotanicalTexture('./assets/lotus-pad.jpg', 22, 2.2);
+    const padGeo = new THREE.PlaneGeometry(1.25, 1.25);
+    padGeo.rotateX(-Math.PI / 2);
+    const padMat = new THREE.MeshStandardMaterial({
+      map: padCutout.map,
+      normalMap: padCutout.normalMap,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      alphaTest: 0.35,
+      roughness: 0.42,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
     });
 
     const padOffsets: [number, number, number][] = [
-      [-1.8, -1.2, 1.08],
-      [1.7, -1.6, 0.92],
-      [2.2, 1.2, 1.12],
-      [-0.5, 2.3, 0.96],
-      [-2.6, 1.1, 0.88],
-      [0.3, -0.4, 1.16],
-      [3.1, -0.2, 0.84],
-      [-1.1, -2.7, 0.92],
+      [-1.8, -1.2, 1.12],
+      [1.7, -1.6, 0.95],
+      [2.2, 1.2, 1.16],
+      [-0.5, 2.3, 1.0],
+      [-2.6, 1.1, 0.9],
+      [0.3, -0.4, 1.22],
+      [3.1, -0.2, 0.88],
+      [-1.1, -2.7, 0.96],
+      [0.9, 1.9, 0.86],
+      [-2.1, -0.1, 0.92],
     ];
 
     const pads = new THREE.InstancedMesh(padGeo, padMat, padOffsets.length);
-    const flowers = new THREE.InstancedMesh(lotusGeo, lotusMat, 5);
-    let flowerIdx = 0;
+    const lotusGroup = new THREE.Group();
+
+    const petalMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf472b6,
+      emissive: 0x9d174d,
+      emissiveIntensity: 0.14,
+      roughness: 0.32,
+      sheen: 0.5,
+      sheenColor: new THREE.Color(0xfbcfe8),
+      side: THREE.DoubleSide,
+    });
+    const stamenMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xca8a04,
+      emissiveIntensity: 0.3,
+      roughness: 0.5,
+    });
+    const stalkMat = new THREE.MeshStandardMaterial({ color: 0x2f6b24, roughness: 0.72 });
+    const petalGeo = new THREE.SphereGeometry(0.11, 8, 6);
+    petalGeo.scale(0.55, 1.55, 0.25);
+    petalGeo.translate(0, 0.14, 0);
 
     padOffsets.forEach(([ox, oz, scale], i) => {
       const px = POND_CENTER.x + ox;
       const pz = POND_CENTER.z + oz;
-      dummy.position.set(px, 0.03, pz);
-      dummy.rotation.set(0, i * 1.3, 0);
+      dummy.position.set(px, 0.025, pz);
+      dummy.rotation.set(0, i * 1.37, 0);
       dummy.scale.set(scale, 1, scale);
       dummy.updateMatrix();
       pads.setMatrixAt(i, dummy.matrix);
 
-      this.lotusPerches.push(new THREE.Vector3(px, 0.55, pz));
+      this.lotusPerches.push(new THREE.Vector3(px, 0.58, pz));
 
-      if (i % 2 === 0 && flowerIdx < 5) {
-        dummy.position.set(px, 0.18, pz);
-        dummy.rotation.set(0, i * 0.8, 0);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        flowers.setMatrixAt(flowerIdx++, dummy.matrix);
+      // Multi-petal sculpted pink lotus blossom on tall green stem (like the kampung reference photo!)
+      if (i % 2 === 0 && i < 10) {
+        const blossom = new THREE.Group();
+        const stemH = 0.38 + (i % 3) * 0.12;
+        blossom.position.set(px + 0.12, 0.0, pz - 0.08);
+
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, stemH, 6), stalkMat);
+        stalk.position.y = stemH * 0.5;
+        blossom.add(stalk);
+
+        const flowerHead = new THREE.Group();
+        flowerHead.position.y = stemH;
+        // Outer petal ring (8 petals) + inner petal ring (6 petals)
+        for (let p = 0; p < 8; p++) {
+          const a = (p / 8) * Math.PI * 2;
+          const pet = new THREE.Mesh(petalGeo, petalMat);
+          pet.rotation.set(0.92, a, 0);
+          pet.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), a);
+          pet.rotation.order = 'YXZ';
+          pet.rotation.y = a;
+          pet.rotation.x = 0.92;
+          flowerHead.add(pet);
+        }
+        for (let p = 0; p < 6; p++) {
+          const a = (p / 6) * Math.PI * 2 + 0.3;
+          const pet = new THREE.Mesh(petalGeo, petalMat);
+          pet.scale.setScalar(0.76);
+          pet.rotation.order = 'YXZ';
+          pet.rotation.y = a;
+          pet.rotation.x = 0.52;
+          flowerHead.add(pet);
+        }
+        const stamen = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), stamenMat);
+        stamen.position.y = 0.06;
+        flowerHead.add(stamen);
+
+        blossom.add(flowerHead);
+        lotusGroup.add(blossom);
       }
     });
 
-    this.group.add(pads, flowers);
+    this.group.add(pads, lotusGroup);
   }
 
   private buildJackfruitTree(): void {
@@ -303,30 +393,28 @@ export class Environment {
     const baseY = getTerrainHeight(TREE_POS.x, TREE_POS.z);
     treeGroup.position.set(TREE_POS.x, baseY - 0.15, TREE_POS.z);
 
-    // PBR grooved tropical bark material
-    const barkTex = createBarkTextures();
+    // Hyper-realistic Nano Banana jackfruit bark PBR + deep Sobel Normal Map!
     const barkMat = new THREE.MeshStandardMaterial({
-      map: barkTex.map,
-      bumpMap: barkTex.bumpMap,
-      bumpScale: 0.12,
+      map: this.barkPbr.map,
+      normalMap: this.barkPbr.normalMap,
+      normalScale: new THREE.Vector2(2.2, 2.2),
+      roughnessMap: this.barkPbr.roughnessMap,
       roughness: 0.92,
     });
 
-    // Organic flaring trunk with root buttresses via LatheGeometry
     const trunkProfile = [
-      new THREE.Vector2(1.48, 0.0),
-      new THREE.Vector2(1.12, 0.7),
-      new THREE.Vector2(0.92, 1.8),
-      new THREE.Vector2(0.84, 3.2),
-      new THREE.Vector2(0.72, 4.6),
-      new THREE.Vector2(0.55, 5.4),
+      new THREE.Vector2(1.52, 0.0),
+      new THREE.Vector2(1.14, 0.72),
+      new THREE.Vector2(0.92, 1.85),
+      new THREE.Vector2(0.84, 3.25),
+      new THREE.Vector2(0.72, 4.65),
+      new THREE.Vector2(0.55, 5.45),
     ];
-    const trunk = new THREE.Mesh(new THREE.LatheGeometry(trunkProfile, 14), barkMat);
+    const trunk = new THREE.Mesh(new THREE.LatheGeometry(trunkProfile, 16), barkMat);
     trunk.castShadow = true;
     trunk.receiveShadow = true;
     treeGroup.add(trunk);
 
-    // Main organic branches (instanced: 1 draw call)
     const branchGeo = new THREE.CylinderGeometry(0.24, 0.45, 3.3, 8);
     const branchAngles = [
       { rx: 0.58, rz: 0.32, x: 0.8, y: 4.6, z: 0.65 },
@@ -346,21 +434,23 @@ export class Environment {
     });
     treeGroup.add(branchesInst);
 
-    // Hanging jackfruits (Buah Nangka) with bumpy rind
+    // Tactile hanging jackfruits (Buah Nangka) with bumpy organic rind relief
     const fruitMat = new THREE.MeshStandardMaterial({
-      color: 0x7b9e28,
-      bumpMap: barkTex.bumpMap,
-      bumpScale: 0.06,
-      roughness: 0.72,
+      map: this.barkPbr.map,
+      normalMap: this.barkPbr.normalMap,
+      normalScale: new THREE.Vector2(2.6, 2.6),
+      color: 0x8ea936,
+      roughness: 0.7,
     });
     const fruitCoords: [number, number, number][] = [
-      [0.98, 2.95, 0.35],
-      [-0.88, 3.45, 0.58],
-      [0.38, 3.75, -0.88],
-      [0.65, 2.35, -0.78],
+      [1.02, 2.95, 0.38],
+      [-0.9, 3.45, 0.58],
+      [0.4, 3.75, -0.88],
+      [0.68, 2.35, -0.78],
+      [1.15, 3.55, -0.2],
     ];
     const fruitsInst = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.36, 10, 8),
+      new THREE.SphereGeometry(0.36, 12, 10),
       fruitMat,
       fruitCoords.length,
     );
@@ -368,7 +458,7 @@ export class Environment {
     fruitCoords.forEach(([fx, fy, fz], i) => {
       dummy.position.set(fx, fy, fz);
       dummy.rotation.set(0, i, 0);
-      dummy.scale.set(0.76, 1.34, 0.76);
+      dummy.scale.set(0.76, 1.36, 0.76);
       dummy.updateMatrix();
       fruitsInst.setMatrixAt(i, dummy.matrix);
     });
@@ -391,7 +481,6 @@ export class Environment {
     this.sapGlowMesh.rotation.y = Math.PI * 0.25;
     treeGroup.add(this.sapGlowMesh);
 
-    // Ground sap-dipping indicator ring
     const ringGeo = new THREE.RingGeometry(2.55, 2.75, 36);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
@@ -404,28 +493,28 @@ export class Environment {
     this.sapRingMesh.position.y = 0.22;
     treeGroup.add(this.sapRingMesh);
 
-    // UNREAL-STYLE FOLIAGE: 180 instanced alpha-tested jackfruit leaf-sprig cards (1 draw call!)
+    // Lush dappled jackfruit canopy cards (200 alpha-tested foliage cards in 1 draw call!)
     const leafTex = createLeafSprigTexture();
-    const leafGeo = new THREE.PlaneGeometry(1.75, 1.75);
+    const leafGeo = new THREE.PlaneGeometry(1.85, 1.85);
     const leafMat = new THREE.MeshStandardMaterial({
       map: leafTex,
       alphaTest: 0.42,
       side: THREE.DoubleSide,
-      roughness: 0.55,
+      roughness: 0.5,
       metalness: 0.0,
     });
-    const leafCount = 180;
+    const leafCount = 200;
     const canopyCards = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
     canopyCards.castShadow = true;
     canopyCards.receiveShadow = true;
 
     const clusterCenters: [number, number, number, number][] = [
-      [0, 6.7, 0, 2.6],
-      [2.2, 5.8, 1.2, 1.9],
-      [-2.1, 6.0, 1.1, 2.0],
-      [1.6, 5.9, -1.9, 1.95],
-      [-1.8, 5.7, -1.8, 2.05],
-      [0.2, 7.9, 0.2, 1.85],
+      [0, 6.7, 0, 2.7],
+      [2.3, 5.8, 1.2, 1.95],
+      [-2.1, 6.0, 1.1, 2.05],
+      [1.6, 5.9, -1.9, 2.0],
+      [-1.8, 5.7, -1.8, 2.1],
+      [0.2, 7.9, 0.2, 1.9],
     ];
     const leafTint = new THREE.Color();
     for (let i = 0; i < leafCount; i++) {
@@ -443,12 +532,11 @@ export class Environment {
         Math.random() * Math.PI * 2,
         (Math.random() - 0.5) * 1.2,
       );
-      const s = 0.85 + Math.random() * 0.55;
+      const s = 0.88 + Math.random() * 0.55;
       dummy.scale.setScalar(s);
       dummy.updateMatrix();
       canopyCards.setMatrixAt(i, dummy.matrix);
 
-      // Sunlit upper canopy leaves slightly warmer/brighter than shaded underside
       const heightShade = THREE.MathUtils.clamp((dummy.position.y - 4.5) / 4.5, 0, 1);
       leafTint.setRGB(
         0.72 + heightShade * 0.35,
@@ -465,7 +553,6 @@ export class Environment {
   }
 
   private buildVolumetricGodRays(): void {
-    // Diagonal golden-hour sun shafts streaming down through the jackfruit tree canopy (1 draw call!)
     const rayGeo = new THREE.ConeGeometry(2.6, 11.5, 16, 1, true);
     const rayMat = new THREE.ShaderMaterial({
       uniforms: this.godRayUniforms,
@@ -519,32 +606,42 @@ export class Environment {
 
   private buildBananaPalms(): void {
     const palmLocations: [number, number, number][] = [
-      [13.2, -10.8, 1.08],
-      [15.4, -8.2, 0.94],
-      [11.0, -12.6, 0.9],
-      [-15.2, -9.8, 1.02],
-      [-16.4, -7.2, 0.88],
+      [13.2, -10.8, 1.12],
+      [15.4, -8.2, 0.96],
+      [11.0, -12.6, 0.92],
+      [-15.2, -9.8, 1.06],
+      [-16.4, -7.2, 0.9],
+      [-11.8, -12.2, 0.95],
     ];
 
     const trunkGeo = new THREE.CylinderGeometry(0.15, 0.24, 3.2, 8);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c7a38, roughness: 0.78 });
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: this.barkPbr.map,
+      normalMap: this.barkPbr.normalMap,
+      color: 0x6f8b44,
+      roughness: 0.78,
+    });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, palmLocations.length);
 
-    const frondGeo = new THREE.PlaneGeometry(0.82, 2.55, 1, 4);
+    // Hyper-realistic Nano Banana tropical banana palm frond with real veins & wind tears!
+    const bananaCutout = loadCutoutBotanicalTexture('./assets/banana-leaf.jpg', 22, 2.2);
+    const frondGeo = new THREE.PlaneGeometry(1.15, 2.7, 1, 4);
     const fPos = frondGeo.attributes.position;
     for (let i = 0; i < fPos.count; i++) {
       const y = fPos.getY(i);
-      const t = (y + 1.275) / 2.55;
-      fPos.setZ(i, -t * t * 0.72);
+      const t = (y + 1.35) / 2.7;
+      fPos.setZ(i, -t * t * 0.78);
     }
-    frondGeo.translate(0, 1.275, 0);
+    frondGeo.translate(0, 1.35, 0);
     frondGeo.rotateX(Math.PI * 0.36);
     frondGeo.computeVertexNormals();
 
     const frondMat = new THREE.MeshStandardMaterial({
-      map: createBananaLeafTexture(),
-      alphaTest: 0.35,
-      roughness: 0.48,
+      map: bananaCutout.map,
+      normalMap: bananaCutout.normalMap,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      alphaTest: 0.32,
+      roughness: 0.45,
       side: THREE.DoubleSide,
     });
     const frondsPerPalm = 6;
@@ -574,22 +671,16 @@ export class Environment {
   }
 
   private buildKampungUnderstory(): void {
-    // Lush Indonesian kampung understory: giant Daun Keladi (Taro) & Pakis (Ferns) around pond & fence (2 draw calls!)
-    const taroGeo = new THREE.PlaneGeometry(1.15, 1.25);
-    taroGeo.translate(0, 0.62, 0);
+    // Hyper-realistic Nano Banana elephant-ear taro (daun keladi/talas) + tropical ferns!
+    const taroCutout = loadCutoutBotanicalTexture('./assets/taro-leaf.jpg', 22, 2.2);
+    const taroGeo = new THREE.PlaneGeometry(1.35, 1.45);
+    taroGeo.translate(0, 0.72, 0);
     const taroMat = new THREE.MeshStandardMaterial({
-      map: createTaroLeafTexture(),
-      alphaTest: 0.35,
+      map: taroCutout.map,
+      normalMap: taroCutout.normalMap,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      alphaTest: 0.32,
       roughness: 0.45,
-      side: THREE.DoubleSide,
-    });
-
-    const fernGeo = new THREE.PlaneGeometry(0.95, 1.05);
-    fernGeo.translate(0, 0.52, 0);
-    const fernMat = new THREE.MeshStandardMaterial({
-      map: createFernTexture(),
-      alphaTest: 0.35,
-      roughness: 0.55,
       side: THREE.DoubleSide,
     });
 
@@ -601,6 +692,8 @@ export class Environment {
       [-14.6, -5.5],
       [11.8, -1.2],
       [-12.2, 4.5],
+      [4.5, -11.5],
+      [-9.5, -10.5],
     ];
     const leavesPerCluster = 5;
     const taroInst = new THREE.InstancedMesh(
@@ -615,45 +708,69 @@ export class Environment {
       const cy = getTerrainHeight(cx, cz);
       for (let j = 0; j < leavesPerCluster; j++) {
         const a = (j / leavesPerCluster) * Math.PI * 2 + ci * 0.7;
-        const r = 0.25 + (j % 2) * 0.22;
-        const s = 0.85 + (j % 3) * 0.22;
-        dummy.position.set(cx + Math.cos(a) * r, cy + 0.05, cz + Math.sin(a) * r);
-        dummy.rotation.set(0.55, a + Math.PI / 2, 0);
+        const r = 0.28 + (j % 2) * 0.24;
+        const s = 0.85 + (j % 3) * 0.24;
+        dummy.position.set(cx + Math.cos(a) * r, cy + 0.04, cz + Math.sin(a) * r);
+        dummy.rotation.set(0.58, a + Math.PI / 2, 0);
         dummy.scale.setScalar(s);
         dummy.updateMatrix();
         taroInst.setMatrixAt(idx++, dummy.matrix);
       }
     });
 
-    // Tropical ferns lining the muddy lotus pond bank & jackfruit tree roots
-    const fernCount = 46;
-    const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernCount);
-    for (let i = 0; i < fernCount; i++) {
-      const aroundPond = i < 30;
-      const a = (i / (aroundPond ? 30 : 16)) * Math.PI * 2 + i * 0.31;
-      const fx = aroundPond
-        ? POND_CENTER.x + Math.cos(a) * (POND_RADIUS + 0.85 + (i % 3) * 0.45)
-        : TREE_POS.x + Math.cos(a) * (2.6 + (i % 3) * 0.7);
-      const fz = aroundPond
-        ? POND_CENTER.z + Math.sin(a) * (POND_RADIUS + 0.85 + (i % 3) * 0.45)
-        : TREE_POS.z + Math.sin(a) * (2.6 + (i % 3) * 0.7);
-      const fy = getTerrainHeight(fx, fz);
-      const s = 0.65 + (i % 4) * 0.16;
-      dummy.position.set(fx, fy - 0.02, fz);
-      dummy.rotation.set(0.68, a + (i % 2) * 0.8, 0);
-      dummy.scale.setScalar(s);
-      dummy.updateMatrix();
-      fernInst.setMatrixAt(i, dummy.matrix);
-    }
+    this.group.add(taroInst);
 
-    this.group.add(taroInst, fernInst);
+    // Load REAL Poly Haven CC0 3D photogrammetry fern model (`fern_02_1k.gltf`) & instance around pond & jackfruit tree!
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(
+      './assets/cc0/fern_02/fern_02_1k.gltf',
+      (gltf) => {
+        let fernMesh: THREE.Mesh | null = null;
+        gltf.scene.traverse((obj) => {
+          if (!fernMesh && (obj as THREE.Mesh).isMesh) {
+            fernMesh = obj as THREE.Mesh;
+          }
+        });
+        if (!fernMesh) return;
+        const src = fernMesh as THREE.Mesh;
+        const fernCount = 26;
+        const fernInst = new THREE.InstancedMesh(src.geometry, src.material, fernCount);
+        fernInst.receiveShadow = true;
+
+        for (let i = 0; i < fernCount; i++) {
+          const aroundPond = i < 18;
+          const a = (i / (aroundPond ? 18 : 8)) * Math.PI * 2 + i * 0.37;
+          const fx = aroundPond
+            ? POND_CENTER.x + Math.cos(a) * (POND_RADIUS + 0.9 + (i % 3) * 0.45)
+            : TREE_POS.x + Math.cos(a) * (2.6 + (i % 3) * 0.65);
+          const fz = aroundPond
+            ? POND_CENTER.z + Math.sin(a) * (POND_RADIUS + 0.9 + (i % 3) * 0.45)
+            : TREE_POS.z + Math.sin(a) * (2.6 + (i % 3) * 0.65);
+          const fy = getTerrainHeight(fx, fz);
+          const s = 1.15 + (i % 4) * 0.25;
+          dummy.position.set(fx, fy - 0.04, fz);
+          dummy.rotation.set(0, a + i * 0.8, 0);
+          dummy.scale.setScalar(s);
+          dummy.updateMatrix();
+          fernInst.setMatrixAt(i, dummy.matrix);
+        }
+        fernInst.instanceMatrix.needsUpdate = true;
+        this.group.add(fernInst);
+      },
+      undefined,
+      () => {
+        // Optional CC0 fern failed to load
+      },
+    );
   }
 
   private buildKampungBench(): void {
-    // Traditional Indonesian bamboo bench (Bale-bale) near the jackfruit tree
     const bambooMat = new THREE.MeshStandardMaterial({
-      map: createBambooTexture(),
-      roughness: 0.65,
+      map: this.bambooBenchPbr.map,
+      normalMap: this.bambooBenchPbr.normalMap,
+      normalScale: new THREE.Vector2(1.6, 1.6),
+      roughnessMap: this.bambooBenchPbr.roughnessMap,
+      roughness: 0.68,
     });
     const bx = -11.5;
     const bz = -6.8;
@@ -739,9 +856,12 @@ export class Environment {
       [1.2, -13.5, 1.45],
     ];
 
-    const bushGeo = new THREE.DodecahedronGeometry(1.0, 1);
+    const bushGeo = new THREE.DodecahedronGeometry(1.0, 2);
     const bushMat = new THREE.MeshStandardMaterial({
-      color: 0x264419,
+      map: this.barkPbr.map,
+      normalMap: this.barkPbr.normalMap,
+      normalScale: new THREE.Vector2(1.8, 1.8),
+      color: 0x355c22,
       roughness: 0.88,
     });
     const inst = new THREE.InstancedMesh(bushGeo, bushMat, bushCoords.length);
@@ -763,62 +883,72 @@ export class Environment {
   }
 
   private buildBambooFence(): void {
-    // Authentic Indonesian kampung tightly-packed vertical split-bamboo fence (pagar bambu rapat, 2 draw calls!)
-    const slatCount = 240;
-    const railSegments = 48;
+    // Hyper-realistic Nano Banana Indonesian woven split-bamboo kampung fence wall (only 2 draw calls!)
     const fenceRadius = WORLD_RADIUS + 0.4;
-    const bambooMat = new THREE.MeshStandardMaterial({
-      map: createBambooTexture(),
+    const wallSegments = 64;
+    const wallHeight = 1.62;
+    const wallGeo = new THREE.CylinderGeometry(
+      fenceRadius,
+      fenceRadius,
+      wallHeight,
+      wallSegments,
+      1,
+      true,
+    );
+
+    // Conform bottom & top edge of circular bamboo fence cleanly to undulating terrain height!
+    const pos = wallGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const ty = getTerrainHeight(vx, vz);
+      pos.setY(i, ty + vy + wallHeight * 0.48);
+    }
+    wallGeo.computeVertexNormals();
+
+    const fenceMat = new THREE.MeshStandardMaterial({
+      map: this.bambooPbr.map,
+      normalMap: this.bambooPbr.normalMap,
+      normalScale: new THREE.Vector2(2.4, 2.4),
+      roughnessMap: this.bambooPbr.roughnessMap,
+      roughness: 0.76,
+      side: THREE.DoubleSide,
+    });
+    const fenceWall = new THREE.Mesh(wallGeo, fenceMat);
+    fenceWall.receiveShadow = true;
+
+    // Sturdy bamboo support posts every ~4m along inside of woven bamboo fence
+    const postCount = 24;
+    const postGeo = new THREE.CylinderGeometry(0.085, 0.1, 1.75, 7);
+    const postMat = new THREE.MeshStandardMaterial({
+      map: this.bambooBenchPbr.map,
+      normalMap: this.bambooBenchPbr.normalMap,
       roughness: 0.72,
     });
-
-    const slatGeo = new THREE.CylinderGeometry(0.065, 0.075, 1.52, 6);
-    const slats = new THREE.InstancedMesh(slatGeo, bambooMat, slatCount);
-
-    const railLen = (2 * Math.PI * fenceRadius) / railSegments + 0.14;
-    const railGeo = new THREE.CylinderGeometry(0.065, 0.065, railLen, 6);
-    railGeo.rotateZ(Math.PI / 2);
-    const rails = new THREE.InstancedMesh(railGeo, bambooMat, railSegments * 2);
-
+    const posts = new THREE.InstancedMesh(postGeo, postMat, postCount);
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < slatCount; i++) {
-      const a = (i / slatCount) * Math.PI * 2;
-      const jitter = Math.sin(i * 11.7) * 0.05;
-      const x = Math.cos(a) * (fenceRadius + jitter);
-      const z = Math.sin(a) * (fenceRadius + jitter);
+    for (let i = 0; i < postCount; i++) {
+      const a = (i / postCount) * Math.PI * 2;
+      const x = Math.cos(a) * (fenceRadius - 0.1);
+      const z = Math.sin(a) * (fenceRadius - 0.1);
       const ty = getTerrainHeight(x, z);
-      const hScale = 0.86 + (Math.sin(i * 3.9) * 0.5 + 0.5) * 0.24;
-
-      dummy.position.set(x, ty + 0.72 * hScale, z);
-      dummy.rotation.set(Math.sin(i * 7.3) * 0.03, -a, Math.cos(i * 5.1) * 0.035);
-      dummy.scale.set(1, hScale, 0.75);
+      dummy.position.set(x, ty + 0.85, z);
+      dummy.rotation.set(0, -a, 0);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      slats.setMatrixAt(i, dummy.matrix);
+      posts.setMatrixAt(i, dummy.matrix);
     }
 
-    for (let i = 0; i < railSegments; i++) {
-      const midA = ((i + 0.5) / railSegments) * Math.PI * 2;
-      const mx = Math.cos(midA) * (fenceRadius - 0.08);
-      const mz = Math.sin(midA) * (fenceRadius - 0.08);
-      const mty = getTerrainHeight(mx, mz);
-      for (let r = 0; r < 2; r++) {
-        dummy.position.set(mx, mty + (r === 0 ? 0.45 : 1.05), mz);
-        dummy.rotation.set(0, -midA + Math.PI / 2, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        rails.setMatrixAt(i * 2 + r, dummy.matrix);
-      }
-    }
-
-    this.group.add(slats, rails);
+    this.group.add(fenceWall, posts);
   }
 
   private buildDistantKampungBackdrop(): void {
-    // Organic rounded tropical tree-line silhouettes on the surrounding hillside (1 draw call)
     const count = 34;
     const crownGeo = new THREE.DodecahedronGeometry(3.2, 1);
     const crownMat = new THREE.MeshStandardMaterial({
-      color: 0x1b3c20,
+      map: this.barkPbr.map,
+      color: 0x244c26,
       roughness: 0.94,
     });
     const crowns = new THREE.InstancedMesh(crownGeo, crownMat, count);

@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { AssetLoader } from './AssetLoader';
 import { AudioManager } from './AudioManager';
 import { DragonflyManager } from './DragonflyManager';
@@ -301,6 +302,25 @@ export class GameEngine {
     envSkyGeo.dispose();
     envSkyMat.dispose();
     pmrem.dispose();
+
+    // Upgrade seamlessly to real CC0 Poly Haven golden-hour sunset HDRI (`bambanani_sunset_1k.hdr`)!
+    const rgbeLoader = new RGBELoader();
+    rgbeLoader.load(
+      './assets/cc0/sunset_1k.hdr',
+      (hdrTex) => {
+        const hdrPmrem = new THREE.PMREMGenerator(this.renderer);
+        hdrPmrem.compileEquirectangularShader();
+        const realEnvRT = hdrPmrem.fromEquirectangular(hdrTex);
+        this.scene.environment = realEnvRT.texture;
+        this.scene.environmentIntensity = 0.95;
+        hdrTex.dispose();
+        hdrPmrem.dispose();
+      },
+      undefined,
+      () => {
+        // Keep procedural Sunset IBL fallback if HDRI unavailable
+      },
+    );
   }
 
   private loadSavedProgress(): void {

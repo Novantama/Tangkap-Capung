@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createBambooTexture } from './ProceduralTextures';
+import { loadHyperPBRTexture } from './NanoBananaTextures';
 import { buildRealisticChildRig, type ChildRigHandles } from './RealisticChild';
 import { MAX_SAP_CHARGES, type InputState, type MovementStance } from './types';
 
@@ -106,8 +106,15 @@ export class Player {
     const stickLen = 2.25;
     const stickGeo = new THREE.CylinderGeometry(0.012, 0.024, stickLen, 7);
     stickGeo.rotateX(Math.PI / 2);
+    const stickPbr = loadHyperPBRTexture('./assets/bamboo-fence.jpg', {
+      repeatX: 1,
+      repeatY: 3,
+      normalStrength: 2.0,
+      baseRoughness: 0.62,
+    });
     const stickMat = new THREE.MeshStandardMaterial({
-      map: createBambooTexture(),
+      map: stickPbr.map,
+      normalMap: stickPbr.normalMap,
       roughness: 0.58,
     });
     const stickMesh = new THREE.Mesh(stickGeo, stickMat);
