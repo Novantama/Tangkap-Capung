@@ -31,6 +31,9 @@ const elDbgTris = document.getElementById('dbg-tris')!;
 const elDbgDpr = document.getElementById('dbg-dpr')!;
 const elDbgBugs = document.getElementById('dbg-bugs')!;
 const elQualityLabel = document.getElementById('hud-quality-label')!;
+const elFocusWrap = document.getElementById('focus-ring-wrap')!;
+const elFocusInner = document.getElementById('focus-ring-inner') as HTMLElement;
+const elFocusLabel = document.getElementById('focus-ring-label')!;
 
 const QUALITY_LABELS = {
   ultra: 'Ultra',
@@ -114,6 +117,19 @@ function renderHud(snap: HudSnapshot): void {
   const drops = elSapDrops.children;
   for (let i = 0; i < drops.length; i++) {
     drops[i].classList.toggle('active', i < snap.sapCharges);
+  }
+
+  // Hold-to-Stalk Focus Aim Ring
+  if (snap.focusActive) {
+    elFocusWrap.classList.remove('hidden');
+    const scale = Math.max(0.28, 1.35 - snap.focusProgress * 1.0);
+    elFocusInner.style.transform = `scale(${scale.toFixed(3)})`;
+    elFocusWrap.classList.toggle('sweet', snap.focusInSweetSpot);
+    elFocusLabel.textContent = snap.focusInSweetSpot
+      ? '✨ LEPAS! (2x Skor & Getah Utuh)'
+      : 'Tahan napas... tunggu cincin emas!';
+  } else {
+    elFocusWrap.classList.add('hidden');
   }
 
   // Contextual prompt

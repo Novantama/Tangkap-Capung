@@ -94,21 +94,12 @@
       83.2392,
       0.4143
     ],
-    "blender_head_world": [
-      -0.0,
-      0.09633,
-      0.62019
-    ],
-    "three_y_up_approx": [
-      -0.0,
-      0.62019,
-      -0.09633
-    ]
+    "world_height_m": 0.6202
   },
   "meshes": [
-    "Boy01_Eyes_Geo",
     "Boy01_Body_Geo",
     "h_Geo",
-    "Boy01_Brows_Geo"
+    "Boy01_Brows_Geo",
+    "Boy01_Eyes_Geo"
   ]
 }

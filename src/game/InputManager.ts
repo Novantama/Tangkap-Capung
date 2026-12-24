@@ -3,6 +3,8 @@ import type { InputState, MovementStance } from './types';
 export class InputManager {
   private keys = new Set<string>();
   private catchQueued = false;
+  private catchHeld = false;
+  private catchReleased = false;
   private dipQueued = false;
   private cameraYawDelta = 0;
 
@@ -50,7 +52,8 @@ export class InputManager {
 
       if (code === 'Space' || code === 'KeyF') {
         if (code === 'Space') e.preventDefault();
-        this.catchQueued = true;
+        if (!this.catchHeld) this.catchQueued = true;
+        this.catchHeld = true;
       } else if (code === 'KeyE') {
         this.dipQueued = true;
       } else if (code === 'KeyB') {
@@ -65,17 +68,23 @@ export class InputManager {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'Space' || e.code === 'KeyF') {
+        if (this.catchHeld) this.catchReleased = true;
+        this.catchHeld = false;
+      }
     });
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.catchHeld = false;
     });
   }
 
   private bindMouse(): void {
     this.canvas.addEventListener('mousedown', (e) => {
       if (e.button === 0) {
-        this.catchQueued = true;
+        if (!this.catchHeld) this.catchQueued = true;
+        this.catchHeld = true;
       } else if (e.button === 2) {
         this.isDraggingCamera = true;
         this.lastPointerX = e.clientX;
@@ -90,7 +99,10 @@ export class InputManager {
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 2) {
+      if (e.button === 0) {
+        if (this.catchHeld) this.catchReleased = true;
+        this.catchHeld = false;
+      } else if (e.button === 2) {
         this.isDraggingCamera = false;
       }
     });
@@ -245,11 +257,14 @@ export class InputManager {
       magnitude,
       stance,
       catchPressed: this.catchQueued,
+      catchHeld: this.catchHeld,
+      catchReleased: this.catchReleased,
       dipPressed: this.dipQueued,
       cameraYawDelta: this.cameraYawDelta,
     };
 
     this.catchQueued = false;
+    this.catchReleased = false;
     this.dipQueued = false;
     this.cameraYawDelta = 0;
     return state;

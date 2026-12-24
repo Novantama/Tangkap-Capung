@@ -19,8 +19,8 @@ export class Player {
   private sapThreadMesh!: THREE.Mesh;
   private sapTipMat!: THREE.MeshPhysicalMaterial;
   private noiseRingMesh!: THREE.Mesh;
+  private caughtPreviewMesh!: THREE.Mesh;
 
-  // Real Mixamo Boy01 GLB AnimationMixer state
   private glbModel: THREE.Object3D | null = null;
   private glbMixer: THREE.AnimationMixer | null = null;
   private glbActions: Record<string, THREE.AnimationAction> = {};
@@ -34,8 +34,11 @@ export class Player {
   private blinkDuration = 0;
   private facingAngle = Math.PI;
   private swingTimer = 0;
-  private readonly swingDuration = 0.36;
+  private readonly swingDuration = 0.34;
   private swingHitWindowFired = false;
+
+  private focusActive = false;
+  private caughtShowTimer = 0;
 
   private dipTimer = 0;
   private readonly dipDuration = 0.85;
@@ -47,7 +50,6 @@ export class Player {
     this.position.set(0, 0, 5.5);
     this.group.add(this.bodyPivot);
 
-    // Temporary procedural fallback shown ONLY while `child.glb` streams in
     this.rig = buildRealisticChildRig();
     this.bodyPivot.add(this.rig.root);
 
@@ -57,16 +59,20 @@ export class Player {
     this.updateSapVisuals();
   }
 
-  /**
-   * Attaches the Blender 5.3-normalized Mixamo Boy (`public/models/child.glb`),
-   * loads all 9 retargeted Mixamo skeletal animation clips, and mounts the physical
-   * bamboo stick + glowing jackfruit sap directly onto `mixamorig:RightHand`.
-   */
   public async attachGLBModel(gltf: GLTF): Promise<boolean> {
     const model = gltf.scene;
+    const charBox = new THREE.Box3();
+    let foundSkinned = false;
+
     model.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
+        const lower = mesh.name.toLowerCase();
+        // Hide any stray non-character placeholder mesh (safety guard against Icosphere)
+        if (lower.includes('icosphere')) {
+          mesh.visible = false;
+          return;
+        }
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -77,6 +83,9 @@ export class Player {
               mat.roughness = 0.08;
             }
           }
+        }
+        if ((obj as THREE.SkinnedMesh).isSkinnedMesh || lower.includes('boy01') || lower === 'h_geo') {
+          foundSkinned = true;
         }
       }
       if (
@@ -91,16 +100,30 @@ export class Player {
       }
     });
 
-    // Ensure feet sit cleanly at local Y = 0 and height matches 1.38m
-    const box = new THREE.Box3().setFromObject(model);
+    // Measure ONLY actual character meshes (never stray Icosphere!)
+    model.updateMatrixWorld(true);
+    model.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh && obj.visible) {
+        const lower = obj.name.toLowerCase();
+        if (!foundSkinned || lower.includes('boy01') || lower === 'h_geo' || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          charBox.expandByObject(obj);
+        }
+      }
+    });
+
     const size = new THREE.Vector3();
-    box.getSize(size);
-    if (size.y > 0.05) {
-      const targetHeight = 1.38;
-      const scaleFix = targetHeight / size.y;
+    charBox.getSize(size);
+    if (size.y > 0.2) {
+      const scaleFix = 1.38 / size.y;
       model.scale.multiplyScalar(scaleFix);
-      const box2 = new THREE.Box3().setFromObject(model);
-      model.position.y -= box2.min.y;
+      model.updateMatrixWorld(true);
+      const b2 = new THREE.Box3();
+      model.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh && obj.visible) {
+          b2.expandByObject(obj);
+        }
+      });
+      model.position.y -= b2.min.y;
     }
 
     this.glbModel = model;
@@ -108,22 +131,21 @@ export class Player {
     this.bodyPivot.add(model);
     this.hasRealGlb = true;
 
-    // Parent the bamboo stick directly to the real skeletal hand bone!
+    // Mount slender bamboo stick directly onto mixamorig:RightHand bone!
     if (this.rightHandBone) {
       this.rightHandBone.add(this.stickGroup);
-      // Adjust grip scale relative to bone world scale
-      const worldScale = new THREE.Vector3();
-      this.rightHandBone.getWorldScale(worldScale);
-      const inv = worldScale.x > 0.0001 ? 1 / worldScale.x : 1;
+      const wScale = new THREE.Vector3();
+      this.rightHandBone.getWorldScale(wScale);
+      const inv = wScale.x > 0.0001 ? 1 / wScale.x : 1;
       this.stickGroup.scale.setScalar(inv);
-      this.stickGroup.position.set(0, 0.08 * inv, 0.02 * inv);
-      this.stickGroup.rotation.set(-0.35, 0.15, 0.08);
+      this.stickGroup.position.set(0, 0.06 * inv, 0.015 * inv);
+      // Natural forward-upward grip along palm axis
+      this.stickGroup.rotation.set(-0.95, 0.18, 0.12);
     } else {
       this.bodyPivot.add(this.stickGroup);
-      this.stickGroup.position.set(0.28, 0.92, 0.15);
+      this.stickGroup.position.set(0.24, 0.90, 0.12);
     }
 
-    // Load all real Mixamo mocap JSON clips and retarget seamlessly
     const clips = await loadAndRetargetMixamoClips(model, {
       idle: './models/animations/idle.json',
       walk: './models/animations/walk.json',
@@ -149,8 +171,19 @@ export class Player {
       this.glbActions.idle.play();
       this.activeGlbAction = 'idle';
     }
-
     return true;
+  }
+
+  public getCharacterBounds(): THREE.Box3 {
+    const box = new THREE.Box3();
+    const target = this.glbModel ?? this.rig.root;
+    target.updateMatrixWorld(true);
+    target.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh && obj.visible) {
+        box.expandByObject(obj);
+      }
+    });
+    return box;
   }
 
   public isUsingRealGlb(): boolean {
@@ -171,57 +204,69 @@ export class Player {
   }
 
   private buildStickAndSap(): void {
-    const stickLen = 2.05;
-    const stickGeo = new THREE.CylinderGeometry(0.011, 0.022, stickLen, 8);
+    // Realistic slender Indonesian bamboo lidi: 1.62m long, 1.6cm base -> 0.56cm tip!
+    const stickLen = 1.62;
+    const stickGeo = new THREE.CylinderGeometry(0.0028, 0.008, stickLen, 8);
     stickGeo.rotateX(Math.PI / 2);
     const stickPbr = loadHyperPBRTexture('./assets/bamboo-fence.jpg', {
       repeatX: 1,
       repeatY: 3,
-      normalStrength: 2.0,
-      baseRoughness: 0.62,
+      normalStrength: 1.8,
+      baseRoughness: 0.65,
     });
     const stickMat = new THREE.MeshStandardMaterial({
       map: stickPbr.map,
       normalMap: stickPbr.normalMap,
-      roughness: 0.56,
+      color: 0xd9bb77,
+      roughness: 0.62,
     });
     const stickMesh = new THREE.Mesh(stickGeo, stickMat);
-    stickMesh.position.z = stickLen * 0.5 - 0.16;
+    stickMesh.position.z = stickLen * 0.5 - 0.12;
     stickMesh.castShadow = true;
     this.stickGroup.add(stickMesh);
 
-    // Sticky glowing jackfruit sap (HDR emissive > 1.3 for selective mipmap bloom!)
+    // Realistic glossy jackfruit sap coating (11cm long, ~1.8cm diameter — NOT a 24cm lamp orb!)
     this.sapTipMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf59e0b,
-      emissive: 0xffa018,
-      emissiveIntensity: 1.65,
+      color: 0xf7b733,
+      emissive: 0xffa820,
+      emissiveIntensity: 1.2,
       roughness: 0.05,
       metalness: 0.0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.04,
       ior: 1.48,
     });
-    this.sapTipMesh = new THREE.Mesh(new THREE.SphereGeometry(0.082, 14, 10), this.sapTipMat);
+    this.sapTipMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.095, 6, 8), this.sapTipMat);
+    this.sapTipMesh.rotation.x = Math.PI / 2;
     this.sapTipMesh.position.set(0, 0, stickLen - 0.16);
-    this.sapTipMesh.scale.set(0.85, 0.85, 1.45);
     this.stickGroup.add(this.sapTipMesh);
 
-    const dripDrop = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.105, 8), this.sapTipMat);
-    dripDrop.rotation.x = Math.PI;
-    dripDrop.position.set(0, -0.09, 0.02);
-    this.sapTipMesh.add(dripDrop);
+    // Tiny glossy hanging latex bead
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 8, 6), this.sapTipMat);
+    bead.position.set(0, -0.015, 0.03);
+    bead.scale.set(0.85, 1.35, 0.85);
+    this.sapTipMesh.add(bead);
 
     this.sapThreadMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.009, 0.02, 0.42, 6),
+      new THREE.CylinderGeometry(0.0025, 0.006, 0.24, 6),
       this.sapTipMat,
     );
-    this.sapThreadMesh.position.set(0, -0.20, stickLen - 0.16);
+    this.sapThreadMesh.position.set(0, -0.11, stickLen - 0.16);
     this.sapThreadMesh.visible = false;
     this.stickGroup.add(this.sapThreadMesh);
+
+    // Tiny fluttering caught dragonfly indicator glued to the sap tip for 0.7s on catch!
+    this.caughtPreviewMesh = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.012, 0.075, 4, 6),
+      new THREE.MeshStandardMaterial({ color: 0xec4899, emissive: 0xf59e0b, emissiveIntensity: 0.9 }),
+    );
+    this.caughtPreviewMesh.position.set(0, 0.025, stickLen - 0.14);
+    this.caughtPreviewMesh.visible = false;
+    this.stickGroup.add(this.caughtPreviewMesh);
   }
 
   private buildNoiseRing(): void {
-    const noiseGeo = new THREE.RingGeometry(0.45, 0.52, 36);
+    const noiseGeo = new THREE.RingGeometry(0.38, 0.44, 36);
     noiseGeo.rotateX(-Math.PI / 2);
     const noiseMat = new THREE.MeshBasicMaterial({
       color: 0x2dd4bf,
@@ -232,6 +277,16 @@ export class Player {
     this.noiseRingMesh = new THREE.Mesh(noiseGeo, noiseMat);
     this.noiseRingMesh.position.y = 0.04;
     this.group.add(this.noiseRingMesh);
+  }
+
+  public showCaughtOnTip(colorHex: number): void {
+    (this.caughtPreviewMesh.material as THREE.MeshStandardMaterial).color.setHex(colorHex);
+    this.caughtPreviewMesh.visible = true;
+    this.caughtShowTimer = 0.75;
+  }
+
+  public setFocusMode(active: boolean): void {
+    this.focusActive = active;
   }
 
   public getFacingAngle(): number {
@@ -277,10 +332,11 @@ export class Player {
   public getCatchRadius(): number {
     if (this.sapCharges <= 0) return 0;
     const freshness = this.sapCharges / MAX_SAP_CHARGES;
-    return 1.0 + freshness * 0.48;
+    return 0.72 + freshness * 0.42;
   }
 
   public getNoiseFactor(): number {
+    if (this.focusActive) return 0.18;
     if (this.speed < 0.15) return 0.15;
     if (this.stance === 'crouch') return 0.28;
     if (this.stance === 'walk') return 0.72;
@@ -295,18 +351,17 @@ export class Player {
   private updateSapVisuals(): void {
     const ratio = this.sapCharges / MAX_SAP_CHARGES;
     if (this.sapCharges <= 0) {
-      this.sapTipMesh.scale.set(0.35, 0.35, 0.45);
+      this.sapTipMesh.scale.setScalar(0.55);
       this.sapTipMat.color.setHex(0x786248);
       this.sapTipMat.emissive.setHex(0x2a1f14);
       this.sapTipMat.emissiveIntensity = 0.05;
       this.sapTipMat.roughness = 0.85;
     } else {
-      const s = 0.62 + ratio * 0.56;
-      this.sapTipMesh.scale.set(0.85 * s, 0.85 * s, 1.42 * s);
-      this.sapTipMat.color.setHex(0xf59e0b);
-      this.sapTipMat.emissive.setHex(0xffa822);
-      this.sapTipMat.emissiveIntensity = 0.55 + ratio * 1.45;
-      this.sapTipMat.roughness = 0.20 - ratio * 0.15;
+      this.sapTipMesh.scale.setScalar(0.75 + ratio * 0.45);
+      this.sapTipMat.color.setHex(0xf7b733);
+      this.sapTipMat.emissive.setHex(0xffa820);
+      this.sapTipMat.emissiveIntensity = 0.4 + ratio * 1.15;
+      this.sapTipMat.roughness = 0.18 - ratio * 0.13;
     }
   }
 
@@ -318,11 +373,22 @@ export class Player {
     onSwingHitWindow: () => void,
   ): void {
     if (this.bushSnagCooldown > 0) this.bushSnagCooldown -= dt;
+    if (this.caughtShowTimer > 0) {
+      this.caughtShowTimer -= dt;
+      this.caughtPreviewMesh.rotation.z = Math.sin(this.caughtShowTimer * 45) * 0.3;
+      if (this.caughtShowTimer <= 0) this.caughtPreviewMesh.visible = false;
+    }
 
     const moving = input.magnitude > 0.06 && this.dipTimer <= 0;
-    this.stance = input.stance;
+    this.stance = this.focusActive ? 'crouch' : input.stance;
 
-    const maxSpeed = this.stance === 'crouch' ? 2.15 : this.stance === 'run' ? 6.6 : 4.05;
+    const maxSpeed = this.focusActive
+      ? 1.45
+      : this.stance === 'crouch'
+        ? 2.15
+        : this.stance === 'run'
+          ? 6.4
+          : 3.95;
     const targetSpeed = moving ? maxSpeed * input.magnitude : 0;
     this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, 1 - Math.exp(-12 * dt));
 
@@ -338,16 +404,16 @@ export class Player {
       this.position.x += nx * this.speed * dt;
       this.position.z += nz * this.speed * dt;
       this.facingAngle = Math.atan2(nx, nz);
+    } else if (this.focusActive && lookTarget) {
+      this.facingAngle = Math.atan2(lookTarget.x - this.position.x, lookTarget.z - this.position.z);
     }
 
-    // Smooth yaw turn
     const angleDiff = Math.atan2(
       Math.sin(this.facingAngle - this.bodyPivot.rotation.y),
       Math.cos(this.facingAngle - this.bodyPivot.rotation.y),
     );
     this.bodyPivot.rotation.y += angleDiff * (1 - Math.exp(-12 * dt));
 
-    // Action timers
     let swingArc = 0;
     if (this.swingTimer > 0) {
       this.swingTimer -= dt;
@@ -366,7 +432,6 @@ export class Player {
       this.sapThreadMesh.visible = false;
     }
 
-    // Drive REAL Mixamo skeletal animation mixer if loaded
     if (this.glbMixer && this.glbModel) {
       if (this.dipTimer > 0) {
         this.playGlbClip('dip', 0.16, 1.35);
@@ -374,31 +439,34 @@ export class Player {
         this.playGlbClip('swing', 0.08, 2.2);
       } else if (this.speed > 0.25) {
         if (this.stance === 'crouch') {
-          this.playGlbClip(this.glbActions.crouchwalk ? 'crouchwalk' : 'sneak', 0.2, 1.05);
+          this.playGlbClip(this.glbActions.crouchwalk ? 'crouchwalk' : 'sneak', 0.2, 1.0);
         } else if (this.stance === 'run') {
-          this.playGlbClip('run', 0.16, 1.08);
+          this.playGlbClip('run', 0.16, 1.05);
         } else {
-          this.playGlbClip('walk', 0.2, 1.05);
+          this.playGlbClip('walk', 0.2, 1.02);
         }
       } else {
-        this.playGlbClip(this.stance === 'crouch' ? 'sneak' : 'idle', 0.22, this.stance === 'crouch' ? 0.2 : 1.0);
+        this.playGlbClip(
+          this.stance === 'crouch' || this.focusActive ? 'sneak' : 'idle',
+          0.22,
+          this.stance === 'crouch' || this.focusActive ? 0.15 : 1.0,
+        );
       }
       this.glbMixer.update(dt);
 
-      // Dynamic stick swing arc layered on top of bone mount for super crisp catch feel
       if (this.rightHandBone) {
         const wScale = new THREE.Vector3();
         this.rightHandBone.getWorldScale(wScale);
         const inv = wScale.x > 0.0001 ? 1 / wScale.x : 1;
         this.stickGroup.scale.setScalar(inv);
+        const focusExtend = this.focusActive ? -0.35 : 0;
         this.stickGroup.rotation.set(
-          -0.42 - swingArc * 0.58 + (this.dipTimer > 0 ? 0.25 : 0),
-          0.12 + swingArc * 0.22,
-          0.08,
+          -0.95 + focusExtend - swingArc * 0.55 + (this.dipTimer > 0 ? 0.25 : 0),
+          0.18 + swingArc * 0.20,
+          0.12,
         );
       }
     } else {
-      // Fallback procedural animation while GLB loads
       this.breathPhase += dt * 2.4;
       this.rig.torsoGroup.scale.y = 1 + Math.sin(this.breathPhase) * 0.012;
       if (this.blinkDuration > 0) {
@@ -412,13 +480,6 @@ export class Player {
           this.blinkDuration = 0.12;
         }
       }
-      if (lookTarget) {
-        const dx = lookTarget.x - this.position.x;
-        const dz = lookTarget.z - this.position.z;
-        const rel = Math.atan2(dx, dz) - this.bodyPivot.rotation.y;
-        const clamped = THREE.MathUtils.clamp(Math.atan2(Math.sin(rel), Math.cos(rel)), -0.5, 0.5);
-        this.rig.headGroup.rotation.y = THREE.MathUtils.lerp(this.rig.headGroup.rotation.y, clamped, dt * 6);
-      }
       const strideRate = this.stance === 'run' ? 12.5 : this.stance === 'crouch' ? 5.2 : 8.4;
       if (this.speed > 0.2) this.walkPhase += dt * strideRate;
       const swingLeg = this.speed > 0.2 ? Math.sin(this.walkPhase) * 0.45 : 0;
@@ -427,12 +488,22 @@ export class Player {
       this.rig.rightArm.rotation.x = -0.55 - swingArc * 0.9;
     }
 
-    // Update ground stealth awareness ring
+    // Stealth awareness ring
     const ringMat = this.noiseRingMesh.material as THREE.MeshBasicMaterial;
-    const noiseScale =
-      this.speed < 0.2 ? 0.85 : this.stance === 'crouch' ? 1.1 : this.stance === 'run' ? 2.45 : 1.55;
+    const noiseScale = this.focusActive
+      ? 0.92
+      : this.speed < 0.2
+        ? 0.85
+        : this.stance === 'crouch'
+          ? 1.1
+          : this.stance === 'run'
+            ? 2.45
+            : 1.55;
     this.noiseRingMesh.scale.setScalar(THREE.MathUtils.lerp(this.noiseRingMesh.scale.x, noiseScale, dt * 8));
-    if (this.stance === 'crouch') {
+    if (this.focusActive) {
+      ringMat.color.setHex(0xfbbf24);
+      ringMat.opacity = 0.45;
+    } else if (this.stance === 'crouch') {
       ringMat.color.setHex(0x2dd4bf);
       ringMat.opacity = 0.26;
     } else if (this.stance === 'run') {

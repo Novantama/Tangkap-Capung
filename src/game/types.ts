@@ -127,6 +127,8 @@ export interface InputState {
   magnitude: number; // 0..1
   stance: MovementStance;
   catchPressed: boolean;
+  catchHeld: boolean;
+  catchReleased: boolean;
   dipPressed: boolean;
   cameraYawDelta: number;
 }
@@ -137,6 +139,7 @@ export interface HudSnapshot {
   combo: number;
   bestCombo: number;
   totalCaught: number;
+  perfectCatches: number;
   speciesCaught: Record<SpeciesId, number>;
   allTimeSpeciesCaught: Record<SpeciesId, number>;
   sapCharges: number;
@@ -147,6 +150,11 @@ export interface HudSnapshot {
   phaseLabel: string;
   promptText: string | null;
   questText: string;
+  missionIndex: number;
+  focusActive: boolean;
+  focusProgress: number; // 0..1 (0.68..0.94 = sweet spot!)
+  focusInSweetSpot: boolean;
+  windActive: boolean;
   portraitCam: boolean;
   quality: GraphicsQuality;
   activeDragonflies: number;

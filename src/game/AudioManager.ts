@@ -12,6 +12,9 @@ export class AudioManager {
   private initialized = false;
   private birdTimer = 1.5;
   private cricketTimer = 0.8;
+  private baksoTimer = 14.0;
+  private roosterTimer = 9.0;
+  private bedugPlayed = false;
   private rustleCooldown = 0;
 
   // Pentatonic warm gamelan-inspired frequencies (Hz)
@@ -169,6 +172,131 @@ export class AudioManager {
       }
       this.cricketTimer = 1.4 + Math.random() * 2.2;
     }
+
+    // 1990s Kampung Nostalgia: Tukang Bakso / Kentongan bambu "tok.. tok.. tok.."
+    this.baksoTimer -= dt;
+    if (this.baksoTimer <= 0) {
+      this.playTukangBakso();
+      this.baksoTimer = 26 + Math.random() * 18;
+    }
+
+    // Afternoon rooster crow far across the ridge
+    this.roosterTimer -= dt;
+    if (this.roosterTimer <= 0) {
+      if (dayProgress < 0.72) this.playRooster();
+      this.roosterTimer = 32 + Math.random() * 20;
+    }
+
+    // Warm echoing Bedug Masjid as Magrib approaches (17:50!)
+    if (!this.bedugPlayed && dayProgress >= 0.89) {
+      this.bedugPlayed = true;
+      this.playBedugMagrib();
+    }
+  }
+
+  public resetDayAudio(): void {
+    this.bedugPlayed = false;
+  }
+
+  private playTukangBakso(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const panner = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = Math.random() > 0.5 ? 0.65 : -0.65;
+      panner.connect(this.masterGain);
+    }
+    const dest = panner ?? this.masterGain;
+    // Classic hollow wood/bamboo "tok.. tok.. tok.. tok"
+    [0, 0.24, 0.48, 0.78, 1.02].forEach((offset) => {
+      if (!this.ctx) return;
+      const start = now + offset;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(980, start);
+      osc.frequency.exponentialRampToValueAtTime(420, start + 0.045);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.05, start + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.06);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(start);
+      osc.stop(start + 0.07);
+    });
+  }
+
+  private playRooster(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const notes: [number, number, number][] = [
+      [0, 0.14, 620],
+      [0.16, 0.12, 740],
+      [0.30, 0.16, 680],
+      [0.48, 0.48, 860],
+    ];
+    for (const [off, dur, freq] of notes) {
+      const start = now + off;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = freq * 1.6;
+      filt.Q.value = 3.5;
+      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.88, start + dur);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.03, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    }
+  }
+
+  public playBedugMagrib(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Deep resonant kampung mosque drum ("dug... dug... dug.. dug.. dug")
+    [0, 0.85, 1.7, 2.3, 2.75, 3.12, 3.42].forEach((off, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const start = now + off;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx > 2 ? 102 : 92, start);
+      osc.frequency.exponentialRampToValueAtTime(48, start + 0.42);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.24, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.65);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.68);
+    });
+  }
+
+  public playPerfectChime(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    [784, 1046.5, 1568].forEach((f, i) => {
+      if (!this.ctx || !this.masterGain) return;
+      const start = now + i * 0.045;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.16, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.42);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + 0.45);
+    });
   }
 
   private playBirdChirp(): void {

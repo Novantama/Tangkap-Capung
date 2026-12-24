@@ -49,9 +49,13 @@ export async function loadAndRetargetMixamoClips(
     }
   });
 
-  // Compute rest-pose Hips local position & height
+  // Compute rest-pose Hips local position & quaternion (crucial for Blender glTF Armature +90°X / Hips -90°X!)
   const hipsBone = boneByKey.get('hips');
   const hipsRestPos = hipsBone ? hipsBone.position.clone() : new THREE.Vector3(0, 0.72, 0);
+  const hipsRestQuat = hipsBone ? hipsBone.quaternion.clone() : new THREE.Quaternion();
+  const zIsVertical = Math.abs(hipsRestPos.z) > Math.abs(hipsRestPos.y);
+  const restVertical = zIsVertical ? hipsRestPos.z : hipsRestPos.y;
+  const verticalSign = restVertical >= 0 ? 1 : -1;
 
   // Measure source hip baseline from idle.json if present so vertical crouch offset scales accurately
   const entries = await Promise.all(
@@ -67,7 +71,6 @@ export async function loadAndRetargetMixamoClips(
     }),
   );
 
-  // Estimate raw idle hip Y average (usually ~0.95m on standard Mixamo adult rig vs ~0 or delta)
   let rawIdleHipY = 0;
   let hasIdleSample = false;
   const idleEntry = entries.find((e) => e?.stateName === 'idle');
@@ -84,13 +87,14 @@ export async function loadAndRetargetMixamoClips(
     }
   }
 
-  // Scale factor for hip Y movement when raw JSON tracks encode meter offsets vs absolute height.
-  // Works seamlessly for both meter-unit rigs (hips ~0.72) and Mixamo centimeter-unit rigs (hips ~83.2).
   const rawIsOffset = !hasIdleSample || Math.abs(rawIdleHipY) < 0.35;
+  const absRest = Math.abs(restVertical);
   const hipScale = rawIsOffset
-    ? Math.max(0.05, hipsRestPos.y / 0.95)
-    : hipsRestPos.y / Math.max(0.1, rawIdleHipY);
+    ? Math.max(0.05, absRest / 0.95)
+    : absRest / Math.max(0.1, rawIdleHipY);
 
+  const tmpAnimQ = new THREE.Quaternion();
+  const tmpOutQ = new THREE.Quaternion();
   const result: RetargetedClipMap = {};
 
   for (const entry of entries) {
@@ -108,31 +112,50 @@ export async function loadAndRetargetMixamoClips(
       if (!targetBone) continue;
 
       if (prop === 'quaternion' && raw.v.length === raw.t.length * 4) {
-        tracks.push(
-          new THREE.QuaternionKeyframeTrack(
-            `${targetBone.name}.quaternion`,
-            raw.t,
-            raw.v,
-          ),
-        );
+        if (normKey === 'hips') {
+          // Pre-multiply by Blender glTF Hips rest quaternion (-90° X) so boy stands 100% UPRIGHT!
+          const qOut = new Float32Array(raw.v.length);
+          for (let i = 0; i < raw.t.length; i++) {
+            const i4 = i * 4;
+            tmpAnimQ.set(raw.v[i4], raw.v[i4 + 1], raw.v[i4 + 2], raw.v[i4 + 3]);
+            tmpOutQ.multiplyQuaternions(hipsRestQuat, tmpAnimQ);
+            qOut[i4] = tmpOutQ.x;
+            qOut[i4 + 1] = tmpOutQ.y;
+            qOut[i4 + 2] = tmpOutQ.z;
+            qOut[i4 + 3] = tmpOutQ.w;
+          }
+          tracks.push(
+            new THREE.QuaternionKeyframeTrack(`${targetBone.name}.quaternion`, raw.t, qOut),
+          );
+        } else {
+          tracks.push(
+            new THREE.QuaternionKeyframeTrack(`${targetBone.name}.quaternion`, raw.t, raw.v),
+          );
+        }
       } else if (prop === 'position' && normKey === 'hips' && raw.v.length === raw.t.length * 3) {
-        // Strip horizontal XZ drift and anchor around model's real rest-pose Hips position
         const vOut = new Float32Array(raw.v.length);
         const firstY = raw.v[1];
         for (let i = 0; i < raw.t.length; i++) {
           const i3 = i * 3;
-          vOut[i3] = hipsRestPos.x;
           const rawY = raw.v[i3 + 1];
-          let yVal: number;
-          if (rawIsOffset) {
-            // Wali-00 clips encode relative offset from standing pose (e.g. sneak = -0.19)
-            yVal = hipsRestPos.y + rawY * hipScale;
+          const delta = rawIsOffset
+            ? rawY * hipScale
+            : (rawY - (hasIdleSample ? rawIdleHipY : firstY)) * hipScale;
+          const vert = THREE.MathUtils.clamp(
+            absRest + delta,
+            absRest * 0.48,
+            absRest * 1.15,
+          ) * verticalSign;
+
+          if (zIsVertical) {
+            vOut[i3] = hipsRestPos.x;
+            vOut[i3 + 1] = hipsRestPos.y;
+            vOut[i3 + 2] = vert;
           } else {
-            yVal = hipsRestPos.y + (rawY - (hasIdleSample ? rawIdleHipY : firstY)) * hipScale;
+            vOut[i3] = hipsRestPos.x;
+            vOut[i3 + 1] = vert;
+            vOut[i3 + 2] = hipsRestPos.z;
           }
-          // Safety clamp so character never sinks underground or flies up
-          vOut[i3 + 1] = THREE.MathUtils.clamp(yVal, hipsRestPos.y * 0.45, hipsRestPos.y * 1.18);
-          vOut[i3 + 2] = hipsRestPos.z;
         }
         tracks.push(
           new THREE.VectorKeyframeTrack(`${targetBone.name}.position`, raw.t, vOut),
@@ -141,8 +164,7 @@ export async function loadAndRetargetMixamoClips(
     }
 
     if (tracks.length > 0) {
-      const clip = new THREE.AnimationClip(stateName, json.duration, tracks);
-      result[stateName] = clip;
+      result[stateName] = new THREE.AnimationClip(stateName, json.duration, tracks);
     }
   }
 

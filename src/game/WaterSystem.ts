@@ -231,10 +231,12 @@ export class WaterSystem {
 
     const prevTarget = renderer.getRenderTarget();
     const prevClip = renderer.clippingPlanes;
+    const prevLocalClip = renderer.localClippingEnabled;
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
 
     this.mesh.visible = false;
     renderer.shadowMap.autoUpdate = false;
+    renderer.localClippingEnabled = true;
     renderer.clippingPlanes = [this.clipPlane];
     renderer.setRenderTarget(this.reflectRT);
     renderer.clear();
@@ -242,6 +244,7 @@ export class WaterSystem {
 
     // Restore renderer state cleanly
     renderer.clippingPlanes = prevClip;
+    renderer.localClippingEnabled = prevLocalClip;
     renderer.shadowMap.autoUpdate = prevShadowAuto;
     renderer.setRenderTarget(prevTarget);
     this.mesh.visible = true;

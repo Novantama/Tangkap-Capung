@@ -6,20 +6,18 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 export type ModelSlot =
   | 'child'
   | 'dragonfly'
-  | 'kampung_hero_kit'
+  | 'pohon_nangka'
+  | 'kampung_90s_kit'
   | 'island_tree_01'
   | 'island_tree_02'
+  | 'rock_01'
+  | 'rock_02'
+  | 'shrub_single'
+  | 'fern_single'
+  | 'flower_single'
   | 'tree_stump_01'
-  | 'rock_moss_set_01'
-  | 'boulder_01'
-  | 'modular_wooden_pier'
   | 'wooden_bucket_01'
-  | 'wooden_lantern_01'
-  | 'shrub_01'
-  | 'shrub_02'
-  | 'fern_02'
-  | 'grass_medium_01'
-  | 'flower_gazania';
+  | 'wooden_lantern_01';
 
 export type LoadedAssetBundle = Partial<Record<ModelSlot, GLTF>>;
 
@@ -27,11 +25,6 @@ interface ModelManifest {
   models?: Partial<Record<ModelSlot, string>>;
 }
 
-/**
- * Production Asset Loader (GLB/glTF + Draco + Basis Universal KTX2).
- * Reads `public/models/manifest.json` and loads all registered hero GLBs
- * and Poly Haven CC0 photogrammetry bundles in parallel with zero 404 noise.
- */
 export class AssetLoader {
   private readonly gltfLoader: GLTFLoader;
   private readonly dracoLoader: DRACOLoader;

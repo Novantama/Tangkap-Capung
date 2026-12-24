@@ -7,6 +7,7 @@ import {
   TREE_POS,
   TREE_TRUNK_RADIUS,
   WORLD_RADIUS,
+  type SpeciesDefinition,
 } from './types';
 
 export interface BushCollider {
@@ -25,54 +26,53 @@ export interface WalkablePierZone {
 
 function fbm2D(x: number, z: number): number {
   return (
-    Math.sin(x * 0.14) * Math.cos(z * 0.13) * 0.24 +
-    Math.sin((x + z) * 0.08) * 0.16 +
-    Math.sin(x * 0.31 - z * 0.27) * 0.065 +
-    Math.cos(x * 0.58 + z * 0.49) * 0.025
+    Math.sin(x * 0.14) * Math.cos(z * 0.13) * 0.22 +
+    Math.sin((x + z) * 0.08) * 0.14 +
+    Math.sin(x * 0.31 - z * 0.27) * 0.055 +
+    Math.cos(x * 0.58 + z * 0.49) * 0.02
   );
 }
 
-/**
- * Shared heightfield for undulating Indonesian kampung terrain + sunken lotus pond basin.
- */
 export function getTerrainHeight(x: number, z: number): number {
   const distPond = Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z);
   const distTree = Math.hypot(x - TREE_POS.x, z - TREE_POS.z);
 
   let h = fbm2D(x, z);
 
-  // Subtle mound under the Hero Jackfruit Tree
-  if (distTree < 5.2) {
-    const t = 1 - distTree / 5.2;
-    h += t * t * 0.42;
+  // Gentle root mound under the Jackfruit Tree
+  if (distTree < 4.5) {
+    const t = 1 - distTree / 4.5;
+    h += t * t * 0.28;
   }
 
   // Sunken lotus pond basin
-  if (distPond < POND_RADIUS + 2.5) {
-    const t = Math.max(0, 1 - distPond / (POND_RADIUS + 2.5));
-    h = THREE.MathUtils.lerp(h, -0.88, t * t);
+  if (distPond < POND_RADIUS + 2.4) {
+    const t = Math.max(0, 1 - distPond / (POND_RADIUS + 2.4));
+    h = THREE.MathUtils.lerp(h, -0.86, t * t);
   }
 
-  // Surrounding kampung hillside rim for natural framing
+  // Surrounding kampung hillside rim
   const distCenter = Math.hypot(x, z);
   if (distCenter > WORLD_RADIUS) {
     const rim = (distCenter - WORLD_RADIUS) / 14;
-    h += rim * rim * 4.2 + Math.sin(Math.atan2(z, x) * 5.0) * rim * 1.25;
+    h += rim * rim * 3.8 + Math.sin(Math.atan2(z, x) * 5.0) * rim * 1.1;
   }
 
   return h;
 }
 
 /**
- * Helper to place a cloned GLTF model cleanly grounded at (x, y, z) normalized to a target height.
+ * Places a 1:1 REAL-WORLD METER-SCALE GLB/glTF model cleanly grounded at (x, y, z)
+ * WITHOUT destructive targetHeight/size.y distortion!
  */
-function placeNormalizedModel(
+function placeExactModel(
   template: THREE.Object3D,
-  targetHeight: number,
   x: number,
   y: number,
   z: number,
   rotY = 0,
+  uniformScale = 1.0,
+  groundAlign = true,
   castShadow = true,
   receiveShadow = true,
   sinkY = 0,
@@ -94,15 +94,16 @@ function placeNormalizedModel(
     }
   });
 
-  const box = new THREE.Box3().setFromObject(clone);
-  const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  box.getSize(size);
-  box.getCenter(center);
+  clone.position.set(0, 0, 0);
+  clone.scale.setScalar(uniformScale);
+  clone.updateMatrixWorld(true);
 
-  const scale = size.y > 0.001 ? targetHeight / size.y : 1;
-  clone.scale.setScalar(scale);
-  clone.position.set(-center.x * scale, -box.min.y * scale - sinkY, -center.z * scale);
+  if (groundAlign) {
+    const box = new THREE.Box3().setFromObject(clone);
+    clone.position.y -= box.min.y + sinkY;
+  } else {
+    clone.position.y -= sinkY;
+  }
 
   holder.position.set(x, y, z);
   holder.rotation.y = rotY;
@@ -110,17 +111,6 @@ function placeNormalizedModel(
   return holder;
 }
 
-/**
- * Ultra-Detailed Indonesian Kampung Environment:
- *  - 192x192 sculpted terrain with 3-biome Poly Haven PBR splatting (`aerial_grass_rock`,
- *    `forrest_ground_01`, `mud_forest`) + wet shoreline specular sheen
- *  - Real planar-reflected `WaterSystem` pond with Beer-Lambert depth & caustics
- *  - Poly Haven photogrammetry hero trees (`island_tree_01` Jackfruit Tree, `island_tree_02`),
- *    mossy boulders (`rock_moss_set_01`, `boulder_01`), walkable wooden pier (`modular_wooden_pier`),
- *    stump, bucket, warm tungsten lantern, shrubs, ferns, and wildflowers
- *  - Blender 5.3 `kampung_hero_kit.glb`: hanging Jackfruits, glowing Amber Sap Wound,
- *    curled 3D Lotus Pads & Blossoms, Cattail Reeds, and Joglo/Limasan Houses
- */
 export class Environment {
   public readonly group = new THREE.Group();
   public readonly water = new WaterSystem();
@@ -130,14 +120,18 @@ export class Environment {
   public readonly bushes: BushCollider[] = [];
   public pierZone: WalkablePierZone | null = null;
 
+  // Exposed named hero groups for runtime Box3 QA audit
+  public readonly debugRefs: Record<string, THREE.Object3D> = {};
+
   private readonly sapRingMesh: THREE.Mesh;
-  private readonly sapGlowMesh: THREE.Mesh;
   private readonly lanternLight: THREE.PointLight;
+  private readonly posRondaBulbLight: THREE.PointLight;
   private readonly windowMaterials: THREE.MeshStandardMaterial[] = [];
-  private readonly foliageRoot = new THREE.Group();
-  private readonly fallbackTreeGroup = new THREE.Group();
   private readonly heroPropsRoot = new THREE.Group();
-  private readonly lanternLights: THREE.PointLight[] = [];
+  private readonly foliageRoot = new THREE.Group();
+  private readonly jarInteriorGroup = new THREE.Group();
+  private readonly hangingKites: THREE.Object3D[] = [];
+  private jarCount = 0;
 
   constructor() {
     this.reedCenters.push(
@@ -150,34 +144,23 @@ export class Environment {
     this.group.add(this.water.mesh);
     this.group.add(this.heroPropsRoot);
     this.group.add(this.foliageRoot);
+    this.group.add(this.jarInteriorGroup);
 
-    // Warm kampung lantern point light (gentle ambient fill that intensifies at Maghrib)
-    this.lanternLight = new THREE.PointLight(0xffa94d, 0.8, 12, 1.8);
-    const pierLanternY = getTerrainHeight(POND_CENTER.x - POND_RADIUS - 0.8, POND_CENTER.z + 1.8) + 1.65;
-    this.lanternLight.position.set(POND_CENTER.x - POND_RADIUS - 0.8, pierLanternY, POND_CENTER.z + 1.8);
+    // Warm kampung lantern at pond pier
+    const lx = POND_CENTER.x - POND_RADIUS - 0.65;
+    const lz = POND_CENTER.z + 1.55;
+    this.lanternLight = new THREE.PointLight(0xffad52, 0.6, 10, 1.8);
+    this.lanternLight.position.set(lx, getTerrainHeight(lx, lz) + 0.9, lz);
     this.group.add(this.lanternLight);
-    this.lanternLights.push(this.lanternLight);
 
-    // Interactive Sap Wound beacon at the Jackfruit Tree trunk (always present for gameplay!)
-    const treeGroundY = getTerrainHeight(TREE_POS.x, TREE_POS.z);
-    const sapMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf59e0b,
-      emissive: new THREE.Color(0xff9a1a),
-      emissiveIntensity: 1.85,
-      roughness: 0.05,
-      clearcoat: 1.0,
-      ior: 1.48,
-    });
-    this.sapGlowMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), sapMat);
-    this.sapGlowMesh.scale.set(0.9, 1.35, 0.55);
-    this.sapGlowMesh.position.set(
-      TREE_POS.x + 0.55,
-      treeGroundY + 1.18,
-      TREE_POS.z + 0.65,
-    );
-    this.group.add(this.sapGlowMesh);
+    // Warm 5-watt yellow tungsten bulb inside Pos Ronda RT 04!
+    this.posRondaBulbLight = new THREE.PointLight(0xffd275, 0.8, 12, 1.8);
+    this.posRondaBulbLight.position.set(-11.2, getTerrainHeight(-11.2, 7.6) + 1.9, 7.6);
+    this.group.add(this.posRondaBulbLight);
 
-    const ringGeo = new THREE.RingGeometry(1.55, 1.72, 36);
+    // Subtle ground ring showing interactive sap-dip spot at Jackfruit Tree
+    const ty = getTerrainHeight(TREE_POS.x, TREE_POS.z);
+    const ringGeo = new THREE.RingGeometry(1.45, 1.60, 36);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
@@ -186,14 +169,9 @@ export class Environment {
       side: THREE.DoubleSide,
     });
     this.sapRingMesh = new THREE.Mesh(ringGeo, ringMat);
-    this.sapRingMesh.position.set(TREE_POS.x, treeGroundY + 0.06, TREE_POS.z);
+    this.sapRingMesh.position.set(TREE_POS.x, ty + 0.06, TREE_POS.z);
     this.group.add(this.sapRingMesh);
 
-    // Minimal placeholder tree visible only until `island_tree_01.glb` finishes loading
-    this.buildFallbackTree(treeGroundY);
-    this.group.add(this.fallbackTreeGroup);
-
-    // Seed gameplay perches immediately so dragonflies spawn cleanly on frame 1
     this.seedInitialPerches();
     this.buildBambooPerimeterFence();
   }
@@ -205,53 +183,29 @@ export class Environment {
       [0.9, 1.9], [-2.1, -0.1],
     ];
     for (const [ox, oz] of padOffsets) {
-      this.lotusPerches.push(new THREE.Vector3(POND_CENTER.x + ox, 0.58, POND_CENTER.z + oz));
+      this.lotusPerches.push(new THREE.Vector3(POND_CENTER.x + ox, 0.24, POND_CENTER.z + oz));
     }
 
     const flowerClusters: [number, number][] = [
-      [-2.5, 2.8], [3.2, 3.8], [-5.2, 5.8], [1.5, -6.5],
-      [-8.5, 0.5], [10.2, 2.0], [4.5, 7.6], [-4.2, -9.8],
+      [-2.4, 2.6], [3.0, 3.6], [-5.0, 5.2], [1.5, -6.2],
+      [-8.2, 0.6], [10.0, 2.1], [4.4, 7.2], [-4.2, -9.2],
     ];
     for (const [fx, fz] of flowerClusters) {
-      this.flowerPerches.push(new THREE.Vector3(fx, getTerrainHeight(fx, fz) + 0.55, fz));
+      this.flowerPerches.push(new THREE.Vector3(fx, getTerrainHeight(fx, fz) + 0.28, fz));
     }
 
-    // Thorny bushes (gameplay obstacle that snags fresh sap)
     const bushSpots: [number, number, number][] = [
-      [-12.2, -0.8, 1.35],
-      [-2.8, -10.5, 1.25],
-      [12.8, 3.5, 1.35],
-      [4.5, 11.5, 1.3],
-      [-8.8, 10.2, 1.4],
+      [-11.8, -1.2, 0.95],
+      [-2.8, -10.5, 0.95],
+      [12.8, 3.5, 0.95],
+      [4.5, 11.2, 0.95],
+      [-8.8, 10.6, 0.95],
     ];
     for (const [bx, bz, r] of bushSpots) {
       this.bushes.push({ x: bx, z: bz, radius: r });
     }
   }
 
-  private buildFallbackTree(groundY: number): void {
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.72, 4.2, 10),
-      new THREE.MeshStandardMaterial({ color: 0x4b3523, roughness: 0.92 }),
-    );
-    trunk.position.set(TREE_POS.x, groundY + 2.0, TREE_POS.z);
-    trunk.castShadow = true;
-    trunk.receiveShadow = true;
-
-    const crown = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(3.2, 1),
-      new THREE.MeshStandardMaterial({ color: 0x2f5a20, roughness: 0.85 }),
-    );
-    crown.position.set(TREE_POS.x, groundY + 4.8, TREE_POS.z);
-    crown.scale.set(1.15, 0.82, 1.08);
-    crown.castShadow = true;
-    this.fallbackTreeGroup.add(trunk, crown);
-  }
-
-  /**
-   * 192x192 Terrain with 3-Biome Poly Haven PBR Splatting + Wet Shoreline Specular Sheen.
-   * Vertex attributes carry biome weights (`aSplat`: R=soil/root, G=mud/pond, B=worn footpath).
-   */
   private buildSculptedSplatTerrain(): void {
     const size = (WORLD_RADIUS + 26) * 2;
     const terrainGeo = new THREE.PlaneGeometry(size, size, 192, 192);
@@ -269,19 +223,18 @@ export class Environment {
       const dPond = Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z);
       const dTree = Math.hypot(x - TREE_POS.x, z - TREE_POS.z);
 
-      // Weight R: tropical leaf-litter soil around hero tree & ridge edges
-      const wSoil = THREE.MathUtils.clamp(1.0 - (dTree - 1.2) / 4.2, 0.0, 1.0);
-      // Weight G: wet muddy pond basin & shoreline
-      const wMud = THREE.MathUtils.clamp(1.0 - (dPond - (POND_RADIUS - 0.6)) / 2.6, 0.0, 1.0);
-      // Weight B: subtle worn footpath from spawn (0, 5.5) -> Jackfruit Tree & Pond Pier
-      const dPathTree = distToSegment(x, z, 0, 5.5, TREE_POS.x + 1.2, TREE_POS.z + 1.8);
-      const dPathPond = distToSegment(x, z, 0, 5.5, POND_CENTER.x - POND_RADIUS + 0.2, POND_CENTER.z + 1.0);
+      const wSoil = THREE.MathUtils.clamp(1.0 - (dTree - 1.1) / 3.8, 0.0, 1.0);
+      const wMud = THREE.MathUtils.clamp(1.0 - (dPond - (POND_RADIUS - 0.6)) / 2.5, 0.0, 1.0);
+      const dPathTree = distToSegment(x, z, 0, 5.5, TREE_POS.x + 1.0, TREE_POS.z + 1.2);
+      const dPathPond = distToSegment(x, z, 0, 5.5, POND_CENTER.x - POND_RADIUS - 0.5, POND_CENTER.z + 0.8);
+      const dPathRonda = distToSegment(x, z, 0, 5.5, -10.5, 7.6);
       const wPath = Math.max(
-        THREE.MathUtils.clamp(1.0 - dPathTree / 1.8, 0.0, 1.0),
-        THREE.MathUtils.clamp(1.0 - dPathPond / 1.6, 0.0, 1.0),
-      ) * 0.65;
+        THREE.MathUtils.clamp(1.0 - dPathTree / 1.4, 0.0, 1.0),
+        THREE.MathUtils.clamp(1.0 - dPathPond / 1.4, 0.0, 1.0),
+        THREE.MathUtils.clamp(1.0 - dPathRonda / 1.3, 0.0, 1.0),
+      ) * 0.72;
 
-      splat[i * 3] = Math.min(1, wSoil + wPath * 0.85);
+      splat[i * 3] = Math.min(1, wSoil + wPath * 0.88);
       splat[i * 3 + 1] = wMud;
       splat[i * 3 + 2] = wPath;
     }
@@ -290,7 +243,7 @@ export class Environment {
     terrainGeo.computeVertexNormals();
 
     const loader = new THREE.TextureLoader();
-    const setupTex = (path: string, isColor: boolean, repeat = 18) => {
+    const setupTex = (path: string, isColor: boolean, repeat = 16) => {
       const t = loader.load(path);
       t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.wrapS = THREE.RepeatWrapping;
@@ -308,12 +261,11 @@ export class Environment {
     const groundMat = new THREE.MeshStandardMaterial({
       map: grassDiff,
       normalMap: grassNor,
-      normalScale: new THREE.Vector2(1.35, 1.35),
+      normalScale: new THREE.Vector2(1.25, 1.25),
       roughness: 0.90,
       metalness: 0.0,
     });
 
-    // Inject 3-biome splatting + wet pond shoreline sheen into stock PBR lighting!
     groundMat.onBeforeCompile = (shader) => {
       shader.uniforms.uSoilMap = { value: soilDiff };
       shader.uniforms.uMudMap = { value: mudDiff };
@@ -339,13 +291,12 @@ export class Environment {
                vec4 g2 = texture2D(map, altUv);
                vec3 grassCol = mix(g1.rgb, g2.rgb, 0.36);
 
-               vec3 soilCol = texture2D(uSoilMap, vTerrainWorld.xz * 0.22).rgb;
+               vec3 soilCol = texture2D(uSoilMap, vTerrainWorld.xz * 0.24).rgb;
                vec3 mudCol = texture2D(uMudMap, vTerrainWorld.xz * 0.26).rgb;
 
                vec3 biome = mix(grassCol, soilCol, clamp(vSplat.x, 0.0, 1.0));
                biome = mix(biome, mudCol, clamp(vSplat.y, 0.0, 1.0));
 
-               // Wet pond shoreline darkening near y <= 0.18
                float wetness = 1.0 - smoothstep(-0.08, 0.22, vTerrainWorld.y);
                biome *= mix(1.0, 0.56, wetness * 0.85);
                diffuseColor *= vec4(biome, 1.0);
@@ -358,7 +309,7 @@ export class Environment {
              roughnessFactor = mix(roughnessFactor, 0.14, shoreWet * 0.92);`,
           );
     };
-    groundMat.customProgramCacheKey = () => 'kampung-3biome-splat-v1';
+    groundMat.customProgramCacheKey = () => 'kampung-3biome-splat-v2';
 
     const ground = new THREE.Mesh(terrainGeo, groundMat);
     ground.receiveShadow = true;
@@ -379,12 +330,12 @@ export class Environment {
       color: 0xd9bf8c,
     });
     const postCount = 48;
-    const postGeo = new THREE.CylinderGeometry(0.065, 0.08, 1.65, 7);
+    const postGeo = new THREE.CylinderGeometry(0.055, 0.068, 1.35, 7);
     const posts = new THREE.InstancedMesh(postGeo, postMat, postCount);
     posts.castShadow = true;
     posts.receiveShadow = true;
 
-    const railGeo = new THREE.CylinderGeometry(0.042, 0.042, 3.05, 6);
+    const railGeo = new THREE.CylinderGeometry(0.036, 0.036, 3.05, 6);
     railGeo.rotateZ(Math.PI / 2);
     const rails = new THREE.InstancedMesh(railGeo, postMat, postCount * 2);
     rails.castShadow = true;
@@ -397,13 +348,12 @@ export class Environment {
       const pz = Math.sin(a) * r;
       const py = getTerrainHeight(px, pz);
 
-      dummy.position.set(px, py + 0.75, pz);
-      dummy.rotation.set(0, -a, (Math.sin(i * 1.7) * 0.04));
-      dummy.scale.set(1, 0.92 + (i % 3) * 0.08, 1);
+      dummy.position.set(px, py + 0.62, pz);
+      dummy.rotation.set(0, -a, Math.sin(i * 1.7) * 0.04);
+      dummy.scale.set(1, 0.94 + (i % 3) * 0.06, 1);
       dummy.updateMatrix();
       posts.setMatrixAt(i, dummy.matrix);
 
-      // Horizontal rails connecting posts
       const na = ((i + 1) / postCount) * Math.PI * 2;
       const nx = Math.cos(na) * r;
       const nz = Math.sin(na) * r;
@@ -413,7 +363,7 @@ export class Environment {
       const yaw = -Math.atan2(nz - pz, nx - px);
 
       for (let row = 0; row < 2; row++) {
-        dummy.position.set(mx, my + (row === 0 ? 0.58 : 1.18), mz);
+        dummy.position.set(mx, my + (row === 0 ? 0.48 : 0.98), mz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -425,182 +375,260 @@ export class Environment {
     this.group.add(posts, rails);
   }
 
+  public addCaughtDragonflyToJar(species: SpeciesDefinition): void {
+    if (this.jarCount >= 10) return;
+    const jx = -3.45;
+    const jz = 4.65;
+    const benchTopY = getTerrainHeight(-3.6, 4.7) + 0.48;
+    const angle = this.jarCount * 2.1;
+    const rad = 0.025 + (this.jarCount % 3) * 0.015;
+    const bug = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.008, 0.036, 4, 6),
+      new THREE.MeshStandardMaterial({
+        color: species.bodyColor,
+        emissive: species.iridescent ? species.accentColor : 0x000000,
+        emissiveIntensity: species.iridescent ? 0.8 : 0.0,
+        roughness: 0.25,
+        metalness: 0.5,
+      }),
+    );
+    bug.position.set(
+      jx + Math.cos(angle) * rad,
+      benchTopY + 0.05 + (this.jarCount % 4) * 0.032,
+      jz + Math.sin(angle) * rad,
+    );
+    bug.rotation.set(0.3, angle, Math.PI * 0.42);
+    this.jarInteriorGroup.add(bug);
+    this.jarCount++;
+  }
+
+  public resetJar(): void {
+    while (this.jarInteriorGroup.children.length > 0) {
+      this.jarInteriorGroup.remove(this.jarInteriorGroup.children[0]);
+    }
+    this.jarCount = 0;
+  }
+
   /**
-   * Attaches all loaded Poly Haven photogrammetry models + Blender 5.3 Kampung Hero Kit!
+   * Places ALL 1:1 exact-meter Blender 5.3 & Poly Haven models cleanly with zero distortion!
    */
   public attachLoadedAssets(bundle: LoadedAssetBundle): void {
-    // 1. Hero Jackfruit Tree (island_tree_01)
-    if (bundle.island_tree_01) {
-      this.fallbackTreeGroup.visible = false;
+    // Ensure alpha-cutout foliage cards render cleanly with doubleSide & alphaTest!
+    if (bundle.pohon_nangka) {
       const ty = getTerrainHeight(TREE_POS.x, TREE_POS.z);
-      const heroTree = placeNormalizedModel(
-        bundle.island_tree_01.scene,
-        9.4,
+      const nangka = placeExactModel(
+        bundle.pohon_nangka.scene,
         TREE_POS.x,
         ty,
         TREE_POS.z,
-        0.5,
+        0.0,
+        1.0,
         true,
         true,
-        0.18,
+        true,
+        0.06,
       );
-      this.heroPropsRoot.add(heroTree);
+      nangka.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && o.name.toLowerCase().includes('canopy')) {
+          const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          mat.alphaTest = 0.42;
+          mat.transparent = false;
+          mat.side = THREE.DoubleSide;
+        }
+      });
+      this.heroPropsRoot.add(nangka);
+      this.debugRefs.pohon_nangka = nangka;
     }
 
-    // 2. Surrounding tropical canopy trees (island_tree_02 & island_tree_01 instances)
+    // 2. Distant photogrammetry hillside canopy framing (strictly outside main clearing!)
     const rimTrees: [number, number, number, number, boolean][] = [
-      [-18.5, -13.5, 9.8, 1.2, true],
-      [19.2, -12.8, 10.6, 2.4, false],
-      [16.5, 16.5, 8.8, 0.8, true],
-      [-17.2, 15.2, 9.2, 3.8, false],
-      [-2.0, -21.5, 11.4, 2.1, true],
-      [11.8, -20.5, 9.6, 4.3, false],
+      [-19.5, -14.5, 1.8, 1.2, true],
+      [20.2, -13.5, 2.1, 2.4, false],
+      [17.8, 17.2, 1.75, 0.8, true],
+      [-18.0, 16.0, 1.9, 3.8, false],
+      [-1.5, -23.0, 2.2, 2.1, true],
+      [13.0, -22.0, 1.95, 4.3, false],
     ];
-    for (const [tx, tz, h, rot, use02] of rimTrees) {
+    for (const [tx, tz, sc, rot, use02] of rimTrees) {
       const src = use02 ? bundle.island_tree_02?.scene : bundle.island_tree_01?.scene;
       if (!src) continue;
       this.heroPropsRoot.add(
-        placeNormalizedModel(src, h, tx, getTerrainHeight(tx, tz), tz, rot, true, true, 0.25),
+        placeExactModel(src, tx, getTerrainHeight(tx, tz), tz, rot, sc, true, true, true, 0.25),
       );
     }
 
-    // 3. Blender 5.3 Kampung Hero Kit: Jackfruits, Sap Wound, Lotus Pads/Blossoms, Cattails, Joglo Houses
-    if (bundle.kampung_hero_kit) {
-      const kit = bundle.kampung_hero_kit.scene;
-      const jfSrc = kit.getObjectByName('Jackfruit');
-      const swSrc = kit.getObjectByName('SapWound');
-      const padSrc = kit.getObjectByName('LotusPad');
-      const blossomSrc = kit.getObjectByName('LotusBlossom');
-      const reedSrc = kit.getObjectByName('CattailReed');
-      const jogloSrc = kit.getObjectByName('JogloHouse');
+    // 3. KAMPUNG 1990-AN HERO KIT (ALL 1:1 REAL-WORLD METERS!)
+    if (bundle.kampung_90s_kit) {
+      const kit = bundle.kampung_90s_kit.scene;
+      const getPart = (name: string) => kit.getObjectByName(name);
 
-      // Hang 4 sculpted spiky Buah Nangka on the hero Jackfruit Tree trunk!
-      if (jfSrc) {
-        const ty = getTerrainHeight(TREE_POS.x, TREE_POS.z);
-        const fruitSpots: [number, number, number, number][] = [
-          [0.58, 2.05, 0.42, 0.48],
-          [-0.52, 2.35, 0.55, 0.54],
-          [0.12, 2.75, -0.58, 0.44],
-          [-0.65, 1.85, -0.25, 0.39],
-        ];
-        for (const [ox, oy, oz, sz] of fruitSpots) {
-          this.heroPropsRoot.add(
-            placeNormalizedModel(
-              jfSrc,
-              sz,
-              TREE_POS.x + ox,
-              ty + oy,
-              TREE_POS.z + oz,
-              Math.atan2(ox, oz),
-              true,
-              true,
-            ),
-          );
+      // A. WoodenPier90s — intact planked jetty extending onto lotus pond (plank top = Y = 0.20m!)
+      const pierSrc = getPart('WoodenPier90s');
+      if (pierSrc) {
+        const px = POND_CENTER.x - POND_RADIUS + 1.25;
+        const pz = POND_CENTER.z + 0.8;
+        const pier = placeExactModel(pierSrc, px, 0.22, pz, -Math.PI / 2, 1.0, false, true, true);
+        this.heroPropsRoot.add(pier);
+        this.debugRefs.pier = pier;
+
+        const pBox = new THREE.Box3().setFromObject(pier);
+        this.pierZone = {
+          minX: pBox.min.x + 0.05,
+          maxX: pBox.max.x - 0.05,
+          minZ: pBox.min.z + 0.05,
+          maxZ: pBox.max.z - 0.05,
+          surfaceY: 0.22,
+        };
+      }
+
+      // B. SandalJepitSwallow — white rubber flip-flops w/ blue straps left at pier entrance
+      const sandalSrc = getPart('SandalJepitSwallow');
+      if (sandalSrc) {
+        const sx = POND_CENTER.x - POND_RADIUS - 0.95;
+        const sz = POND_CENTER.z + 0.85;
+        this.heroPropsRoot.add(
+          placeExactModel(sandalSrc, sx, getTerrainHeight(sx, sz), sz, 0.65, 1.0, true, true, true),
+        );
+      }
+
+      // C. PosRonda90s (Gardu Siskamling RT 04 w/ Kentongan & 5W yellow bulb!)
+      const posSrc = getPart('PosRonda90s');
+      if (posSrc) {
+        const rx = -11.2;
+        const rz = 7.6;
+        const posRonda = placeExactModel(
+          posSrc,
+          rx,
+          getTerrainHeight(rx, rz),
+          rz,
+          2.25,
+          1.0,
+          true,
+          true,
+          true,
+          0.04,
+        );
+        this.heroPropsRoot.add(posRonda);
+        this.debugRefs.pos_ronda = posRonda;
+      }
+
+      // D. SepedaBMX90s leaning cheerfully beside Pos Ronda RT 04!
+      const bmxSrc = getPart('SepedaBMX90s');
+      if (bmxSrc) {
+        const bx = -9.1;
+        const bz = 6.9;
+        const bmx = placeExactModel(bmxSrc, bx, getTerrainHeight(bx, bz), bz, 1.15, 1.0, true, true, true);
+        this.heroPropsRoot.add(bmx);
+        this.debugRefs.sepeda_bmx = bmx;
+      }
+
+      // E. LincakBambu + ToplesTutupMerah (classic 90s dragonfly jar station!)
+      const lincakSrc = getPart('LincakBambu');
+      const jarSrc = getPart('ToplesTutupMerah');
+      if (lincakSrc) {
+        const bx = -3.6;
+        const bz = 4.7;
+        const by = getTerrainHeight(bx, bz);
+        const bench = placeExactModel(lincakSrc, bx, by, bz, 0.48, 1.0, true, true, true);
+        this.heroPropsRoot.add(bench);
+        this.debugRefs.lincak = bench;
+
+        if (jarSrc) {
+          const jar = placeExactModel(jarSrc, -3.45, by + 0.48, 4.65, 0.0, 1.0, true, true, false);
+          this.heroPropsRoot.add(jar);
         }
       }
 
-      if (swSrc) {
-        const ty = getTerrainHeight(TREE_POS.x, TREE_POS.z);
-        const wound = placeNormalizedModel(
-          swSrc,
-          0.46,
-          TREE_POS.x + 0.58,
-          ty + 1.02,
-          TREE_POS.z + 0.68,
-          0.65,
-          false,
-          false,
-        );
-        this.heroPropsRoot.add(wound);
-        this.sapGlowMesh.visible = false; // Replaced by sculpted glowing sap wound!
+      // F. Utility Poles (TiangListrik90s) + catenary wires + LayanganPutus snagged in breeze!
+      const poleSrc = getPart('TiangListrik90s');
+      const kiteSrc = getPart('LayanganPutus');
+      if (poleSrc) {
+        const poleCoords: [number, number][] = [
+          [-15.5, -13.5],
+          [3.5, -16.5],
+          [17.8, -8.5],
+        ];
+        const poleTops: THREE.Vector3[] = [];
+        for (const [px, pz] of poleCoords) {
+          const py = getTerrainHeight(px, pz);
+          this.heroPropsRoot.add(placeExactModel(poleSrc, px, py, pz, 0.15, 1.0, true, true, true, 0.15));
+          poleTops.push(new THREE.Vector3(px, py + 6.55, pz));
+        }
+
+        // Catenary power wires connecting poles
+        const wireMat = new THREE.LineBasicMaterial({ color: 0x1e2024 });
+        for (let i = 0; i < poleTops.length - 1; i++) {
+          for (const wireOff of [-0.55, 0.55]) {
+            const pts: THREE.Vector3[] = [];
+            for (let s = 0; s <= 16; s++) {
+              const t = s / 16;
+              const p = poleTops[i].clone().lerp(poleTops[i + 1], t);
+              p.x += wireOff * 0.4;
+              p.y -= Math.sin(t * Math.PI) * 0.55;
+              pts.push(p);
+            }
+            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat);
+            this.heroPropsRoot.add(line);
+
+            // Hang a nostalgic Layangan Putus right on the mid wire!
+            if (kiteSrc && i === 0 && wireOff > 0) {
+              const kp = pts[8];
+              const kite = placeExactModel(kiteSrc, kp.x, kp.y - 0.18, kp.z, 0.6, 1.0, false, true, false);
+              this.heroPropsRoot.add(kite);
+              this.hangingKites.push(kite);
+            }
+          }
+        }
       }
 
-      // Lotus pads & blossoms floating cleanly on the planar-reflected pond
+      // G. Realistic 42cm LotusPads & 18cm LotusBlossoms on pond surface (y = 0.012)
+      const padSrc = getPart('LotusPad');
+      const blossomSrc = getPart('LotusBlossom');
       if (padSrc) {
         this.lotusPerches.forEach((p, idx) => {
-          const pad = placeNormalizedModel(
-            padSrc,
-            0.12 + (idx % 3) * 0.025,
-            p.x,
-            0.015,
-            p.z,
-            idx * 1.4,
-            false,
-            true,
-          );
-          pad.scale.multiplyScalar(1.35);
+          const pad = placeExactModel(padSrc, p.x, 0.012, p.z, idx * 1.4, 0.9 + (idx % 3) * 0.15, false, false, true);
           this.heroPropsRoot.add(pad);
-
           if (blossomSrc && idx % 2 === 0) {
-            const flower = placeNormalizedModel(
-              blossomSrc,
-              0.38,
-              p.x + 0.14,
-              0.08,
-              p.z - 0.1,
-              idx * 0.9,
-              true,
-              true,
+            this.heroPropsRoot.add(
+              placeExactModel(blossomSrc, p.x + 0.16, 0.025, p.z - 0.12, idx * 0.9, 1.0, false, true, true),
             );
-            this.heroPropsRoot.add(flower);
           }
         });
       }
 
-      // Cattail reed clusters around reedCenters & pond edge
+      // H. Cattail Reeds
+      const reedSrc = getPart('CattailReed');
       if (reedSrc) {
         for (const rc of this.reedCenters) {
           for (let i = 0; i < 8; i++) {
             const a = (i / 8) * Math.PI * 2 + 0.3;
-            const r = 0.5 + (i % 3) * 0.55;
+            const r = 0.5 + (i % 3) * 0.52;
             const rx = rc.x + Math.cos(a) * r;
             const rz = rc.y + Math.sin(a) * r;
             this.heroPropsRoot.add(
-              placeNormalizedModel(
-                reedSrc,
-                1.45 + (i % 3) * 0.32,
-                rx,
-                getTerrainHeight(rx, rz),
-                rz,
-                a,
-                true,
-                true,
-                0.08,
-              ),
+              placeExactModel(reedSrc, rx, getTerrainHeight(rx, rz), rz, a, 0.85 + (i % 3) * 0.16, true, true, true, 0.08),
             );
           }
         }
       }
 
-      // Authentic Indonesian Kampung Joglo/Limasan Houses on distant hillside
+      // I. Authentic Indonesian Kampung Joglo Houses seated firmly into sloped hills!
+      const jogloSrc = getPart('JogloHouse');
       if (jogloSrc) {
-        const houseSpots: [number, number, number, number][] = [
-          [-26.5, -26.0, 7.6, 0.55],
-          [24.5, -27.5, 7.2, -0.42],
-          [-28.5, 10.5, 6.8, 1.48],
+        const houseSpots: [number, number, number][] = [
+          [-24.5, -24.0, 0.55],
+          [23.5, -25.5, -0.42],
+          [-27.5, 10.5, 1.48],
         ];
-        for (const [hx, hz, hh, hrot] of houseSpots) {
-          const hObj = placeNormalizedModel(
-            jogloSrc,
-            hh,
-            hx,
-            getTerrainHeight(hx, hz),
-            hz,
-            hrot,
-            true,
-            true,
-            0.25,
-          );
+        for (const [hx, hz, hrot] of houseSpots) {
+          const hObj = placeExactModel(jogloSrc, hx, getTerrainHeight(hx, hz), hz, hrot, 1.0, true, true, true, 1.45);
           hObj.traverse((o) => {
             if ((o as THREE.Mesh).isMesh) {
               const mats = Array.isArray((o as THREE.Mesh).material)
                 ? ((o as THREE.Mesh).material as THREE.Material[])
                 : [(o as THREE.Mesh).material as THREE.Material];
               for (const mat of mats) {
-                if (
-                  mat instanceof THREE.MeshStandardMaterial &&
-                  mat.name.toLowerCase().includes('window')
-                ) {
+                if (mat instanceof THREE.MeshStandardMaterial && mat.name.toLowerCase().includes('window')) {
                   this.windowMaterials.push(mat);
                 }
               }
@@ -611,156 +639,63 @@ export class Environment {
       }
     }
 
-    // 4. Walkable Modular Wooden Pier extending onto the Lotus Pond!
-    if (bundle.modular_wooden_pier) {
-      // Pick one clean planked section if modular, otherwise normalize whole pier
-      const pierSec =
-        bundle.modular_wooden_pier.scene.getObjectByName('modular_wooden_pier_section_01') ??
-        bundle.modular_wooden_pier.scene;
-      const pierX = POND_CENTER.x - POND_RADIUS + 0.35;
-      const pierZ = POND_CENTER.z + 1.25;
-      const pierObj = placeNormalizedModel(pierSec, 1.38, pierX, -0.78, pierZ, Math.PI / 2, true, true);
-      this.heroPropsRoot.add(pierObj);
-
-      const pBox = new THREE.Box3().setFromObject(pierObj);
-      this.pierZone = {
-        minX: pBox.min.x + 0.1,
-        maxX: pBox.max.x - 0.1,
-        minZ: pBox.min.z + 0.1,
-        maxZ: pBox.max.z - 0.1,
-        surfaceY: pBox.max.y - 0.04,
-      };
-    }
-
-    // 5. Mossy Pond Boulders (rock_moss_set_01 & boulder_01)
-    if (bundle.rock_moss_set_01 || bundle.boulder_01) {
-      const rockCount = 16;
+    // 4. SINGLE MOSSY POND ROCKS (rock_01 & rock_02, ~0.62..0.78m real size!)
+    if (bundle.rock_01 || bundle.rock_02) {
+      const rockCount = 18;
       for (let i = 0; i < rockCount; i++) {
-        const a = (i / rockCount) * Math.PI * 2 + 0.15;
-        // Leave clear gap where the wooden pier touches shore
-        const rx = POND_CENTER.x + Math.cos(a) * (POND_RADIUS + 0.35 + (i % 2) * 0.25);
-        const rz = POND_CENTER.z + Math.sin(a) * (POND_RADIUS + 0.35 + (i % 2) * 0.25);
-        if (Math.abs(rz - (POND_CENTER.z + 1.25)) < 1.35 && rx < POND_CENTER.x) continue;
-        const src = i % 3 === 0 && bundle.boulder_01 ? bundle.boulder_01.scene : bundle.rock_moss_set_01?.scene;
+        const a = (i / rockCount) * Math.PI * 2 + 0.12;
+        const rx = POND_CENTER.x + Math.cos(a) * (POND_RADIUS + 0.18 + (i % 2) * 0.22);
+        const rz = POND_CENTER.z + Math.sin(a) * (POND_RADIUS + 0.18 + (i % 2) * 0.22);
+        if (Math.abs(rz - (POND_CENTER.z + 0.8)) < 1.35 && rx < POND_CENTER.x) continue;
+        const src = i % 2 === 0 && bundle.rock_01 ? bundle.rock_01.scene : bundle.rock_02?.scene;
         if (!src) continue;
         this.heroPropsRoot.add(
-          placeNormalizedModel(
-            src,
-            0.68 + (i % 3) * 0.28,
-            rx,
-            getTerrainHeight(rx, rz),
-            rz,
-            i * 1.15,
-            true,
-            true,
-            0.16,
-          ),
+          placeExactModel(src, rx, getTerrainHeight(rx, rz), rz, i * 1.15, 0.85 + (i % 3) * 0.18, true, true, true, 0.10),
         );
       }
     }
 
-    // 6. Storytelling Kampung Props (tree_stump_01, wooden_bucket_01, wooden_lantern_01)
+    // 5. Poly Haven single storytelling props (1:1 real meter scale!)
     if (bundle.tree_stump_01) {
-      this.heroPropsRoot.add(
-        placeNormalizedModel(
-          bundle.tree_stump_01.scene,
-          0.78,
-          TREE_POS.x + 2.6,
-          getTerrainHeight(TREE_POS.x + 2.6, TREE_POS.z + 2.1),
-          TREE_POS.z + 2.1,
-          0.8,
-          true,
-          true,
-          0.08,
-        ),
-      );
+      const sx = TREE_POS.x + 2.4;
+      const sz = TREE_POS.z + 2.1;
+      this.heroPropsRoot.add(placeExactModel(bundle.tree_stump_01.scene, sx, getTerrainHeight(sx, sz), sz, 0.8, 0.72, true, true, true, 0.08));
     }
     if (bundle.wooden_bucket_01) {
-      this.heroPropsRoot.add(
-        placeNormalizedModel(
-          bundle.wooden_bucket_01.scene,
-          0.46,
-          TREE_POS.x + 1.35,
-          getTerrainHeight(TREE_POS.x + 1.35, TREE_POS.z + 1.45),
-          TREE_POS.z + 1.45,
-          1.4,
-          true,
-          true,
-        ),
-      );
+      const bx = TREE_POS.x + 1.25;
+      const bz = TREE_POS.z + 1.35;
+      this.heroPropsRoot.add(placeExactModel(bundle.wooden_bucket_01.scene, bx, getTerrainHeight(bx, bz), bz, 1.4, 0.9, true, true, true));
     }
     if (bundle.wooden_lantern_01) {
-      const lx = POND_CENTER.x - POND_RADIUS - 0.8;
-      const lz = POND_CENTER.z + 1.8;
-      this.heroPropsRoot.add(
-        placeNormalizedModel(
-          bundle.wooden_lantern_01.scene,
-          0.62,
-          lx,
-          getTerrainHeight(lx, lz),
-          lz,
-          0.4,
-          true,
-          true,
-        ),
-      );
+      const lx = POND_CENTER.x - POND_RADIUS - 0.65;
+      const lz = POND_CENTER.z + 1.55;
+      this.heroPropsRoot.add(placeExactModel(bundle.wooden_lantern_01.scene, lx, getTerrainHeight(lx, lz), lz, 0.4, 1.0, true, true, true));
     }
 
-    // 7. Shrubs, Ferns & Gazania Wildflowers
-    if (bundle.shrub_01) {
+    // 6. Single clean shrubs, ferns & gazania wildflowers (NO MORE 9.5m shrub walls!)
+    if (bundle.shrub_single) {
       this.bushes.forEach((b, idx) => {
         this.foliageRoot.add(
-          placeNormalizedModel(
-            bundle.shrub_01!.scene,
-            1.45,
-            b.x,
-            getTerrainHeight(b.x, b.z),
-            b.z,
-            idx * 1.9,
-            true,
-            true,
-            0.08,
-          ),
+          placeExactModel(bundle.shrub_single!.scene, b.x, getTerrainHeight(b.x, b.z), b.z, idx * 1.9, 0.95 + (idx % 2) * 0.2, true, true, true, 0.06),
         );
       });
     }
-
-    if (bundle.fern_02) {
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * Math.PI * 2;
-        const r = i < 6 ? 2.4 + (i % 2) * 0.9 : 13.5 + (i % 3) * 2.2;
+    if (bundle.fern_single) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const r = i < 6 ? 2.2 + (i % 2) * 0.7 : 12.5 + (i % 3) * 2.0;
         const fx = i < 6 ? TREE_POS.x + Math.cos(a) * r : Math.cos(a) * r;
         const fz = i < 6 ? TREE_POS.z + Math.sin(a) * r : Math.sin(a) * r;
-        if (Math.hypot(fx - POND_CENTER.x, fz - POND_CENTER.z) < POND_RADIUS + 1.0) continue;
+        if (Math.hypot(fx - POND_CENTER.x, fz - POND_CENTER.z) < POND_RADIUS + 0.9) continue;
         this.foliageRoot.add(
-          placeNormalizedModel(
-            bundle.fern_02.scene,
-            0.78 + (i % 3) * 0.18,
-            fx,
-            getTerrainHeight(fx, fz),
-            fz,
-            a,
-            true,
-            true,
-            0.05,
-          ),
+          placeExactModel(bundle.fern_single.scene, fx, getTerrainHeight(fx, fz), fz, a, 0.85 + (i % 3) * 0.16, true, true, true, 0.04),
         );
       }
     }
-
-    if (bundle.flower_gazania) {
+    if (bundle.flower_single) {
       this.flowerPerches.forEach((p, idx) => {
         this.foliageRoot.add(
-          placeNormalizedModel(
-            bundle.flower_gazania!.scene,
-            0.52,
-            p.x,
-            getTerrainHeight(p.x, p.z),
-            p.z,
-            idx * 1.1,
-            false,
-            true,
-          ),
+          placeExactModel(bundle.flower_single!.scene, p.x, getTerrainHeight(p.x, p.z), p.z, idx * 1.1, 0.9 + (idx % 2) * 0.2, true, false, true, 0.03),
         );
       });
     }
@@ -791,11 +726,7 @@ export class Environment {
   }
 
   public isNearTree(x: number, z: number): boolean {
-    return Math.hypot(x - TREE_POS.x, z - TREE_POS.z) < TREE_TRUNK_RADIUS + 2.4;
-  }
-
-  public isNearPond(x: number, z: number): boolean {
-    return Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z) < POND_RADIUS + 0.35;
+    return Math.hypot(x - TREE_POS.x, z - TREE_POS.z) < TREE_TRUNK_RADIUS + 2.2;
   }
 
   public update(
@@ -804,21 +735,27 @@ export class Environment {
     sunColor: THREE.Color,
     sunPos: THREE.Vector3,
     dayProgress: number,
+    windActive: boolean,
   ): void {
     this.water.updateUniforms(elapsedTime, skyColor, sunColor, sunPos);
 
-    // Pulse sap interaction ring smoothly
     const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3.0);
-    (this.sapRingMesh.material as THREE.MeshBasicMaterial).opacity = 0.28 + pulse * 0.34;
-    this.sapRingMesh.scale.setScalar(0.96 + pulse * 0.08);
+    (this.sapRingMesh.material as THREE.MeshBasicMaterial).opacity = 0.26 + pulse * 0.34;
+    this.sapRingMesh.scale.setScalar(0.96 + pulse * 0.07);
 
-    // Warm lantern & Joglo house windows bloom brighter as evening approaches Maghrib!
-    const duskGlow = THREE.MathUtils.smoothstep(dayProgress, 0.28, 0.85);
-    for (const light of this.lanternLights) {
-      light.intensity = 0.4 + duskGlow * 3.6 + Math.sin(elapsedTime * 7.2) * 0.12;
-    }
+    // Warm 5-watt tungsten bulbs & Joglo windows glow brightly toward Maghrib!
+    const duskGlow = THREE.MathUtils.smoothstep(dayProgress, 0.25, 0.85);
+    this.lanternLight.intensity = 0.4 + duskGlow * 3.2 + Math.sin(elapsedTime * 7.2) * 0.1;
+    this.posRondaBulbLight.intensity = 0.6 + duskGlow * 4.2 + Math.sin(elapsedTime * 5.0) * 0.08;
     for (const wm of this.windowMaterials) {
       wm.emissiveIntensity = 0.8 + duskGlow * 2.8;
+    }
+
+    // Sway the Layangan Putus gently on the utility wire!
+    const kiteAmp = windActive ? 0.42 : 0.14;
+    for (const k of this.hangingKites) {
+      k.rotation.z = Math.sin(elapsedTime * (windActive ? 4.2 : 1.8)) * kiteAmp;
+      k.rotation.x = Math.cos(elapsedTime * (windActive ? 3.5 : 1.4)) * kiteAmp * 0.6;
     }
   }
 }

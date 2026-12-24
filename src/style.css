@@ -761,3 +761,88 @@ body.is-touch .hud-bottom {
     display: none;
   }
 }
+
+/* === 1990s Kampung Nostalgia & Hold-to-Stalk Focus Aim Ring === */
+.focus-ring-wrap {
+  position: fixed;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 25;
+}
+.focus-ring-wrap.hidden { display: none; }
+.focus-ring-outer {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.35);
+}
+.focus-ring-sweet {
+  position: absolute;
+  inset: 24px;
+  border-radius: 50%;
+  border: 3px dashed rgba(251, 191, 36, 0.85);
+}
+.focus-ring-inner {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 3px solid #2dd4bf;
+  transition: transform 0.05s linear, border-color 0.12s ease;
+}
+.focus-ring-wrap.sweet .focus-ring-inner {
+  border-color: #fbbf24;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.9);
+}
+.focus-ring-label {
+  background: rgba(16, 12, 8, 0.78);
+  color: #fef3c7;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.focus-ring-wrap.sweet .focus-ring-label {
+  background: #d97706;
+  color: #fff;
+}
+
+/* Buku Tulis Bergaris Anak SD 90-an */
+.notebook-90s {
+  background:
+    linear-gradient(90deg, transparent 34px, rgba(220, 68, 55, 0.55) 34px, rgba(220, 68, 55, 0.55) 36px, transparent 36px),
+    repeating-linear-gradient(
+      to bottom,
+      #fdf8e6 0px,
+      #fdf8e6 27px,
+      rgba(59, 130, 246, 0.25) 28px
+    ) !important;
+  color: #2b2118 !important;
+  border: 3px solid #7c4a21 !important;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55) !important;
+  padding-left: 48px !important;
+}
+.notebook-90s h2 { color: #5b2e12 !important; }
+.notebook-90s .modal-sub { color: #6e4e37 !important; }
+.notebook-90s .species-card {
+  background: rgba(255, 252, 240, 0.88) !important;
+  border: 1.5px solid #c2a078 !important;
+  color: #2b2118 !important;
+}
+.notebook-90s .species-name { color: #2b2118 !important; }
+.notebook-90s .species-meta { color: #8c5a2b !important; }
+.notebook-90s .species-desc { color: #473628 !important; }
+.notebook-90s .species-card.locked { opacity: 0.78; }
+.notebook-90s .species-count { color: #92400e !important; font-weight: 700 !important; }
+.notebook-90s .close-btn {
+  background: #7c4a21 !important;
+  color: #fff8e7 !important;
+}
