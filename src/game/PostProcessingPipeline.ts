@@ -73,7 +73,7 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   ultra: {
     dprCap: 1.5,
     shadowSize: 2048,
-    grassCount: 12000,
+    grassCount: 4200,
     usePost: true,
     useAO: true,
     aoHalfRes: true,
@@ -85,7 +85,7 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   high: {
     dprCap: 1.25,
     shadowSize: 1024,
-    grassCount: 6500,
+    grassCount: 3000,
     usePost: true,
     useAO: false,
     aoHalfRes: true,
@@ -97,7 +97,7 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   medium: {
     dprCap: 1.0,
     shadowSize: 1024,
-    grassCount: 4000,
+    grassCount: 2000,
     usePost: false,
     useAO: false,
     aoHalfRes: true,
@@ -109,7 +109,7 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   low: {
     dprCap: 0.85,
     shadowSize: 512,
-    grassCount: 2200,
+    grassCount: 1200,
     usePost: false,
     useAO: false,
     aoHalfRes: true,

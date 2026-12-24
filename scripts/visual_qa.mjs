@@ -79,6 +79,14 @@ async function runDesktopE2E(browser, errors, fails) {
   if (hudAudit.activeBugs <= 0) throw new Error('activeDragonflies should be > 0');
   await page.screenshot({ path: path.join(OUT_DIR, 'e2e_2_gameplay_hud.png'), timeout: 60000 });
 
+  // 3b. Close-up nature shot: Pohon Nangka, Buah Nangka, Nano Banana Bushes & Grass Tufts
+  await page.evaluate(() => {
+    window.__GAME_DEBUG__.setCamera(-3.0, 1.85, 1.6, -7.2, 1.65, -5.0);
+  });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(OUT_DIR, 'e2e_7_closeup_nature_nangka.png'), timeout: 60000 });
+  await page.evaluate(() => window.__GAME_DEBUG__.clearCamera());
+
   // 4. Pause modal via Escape
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);

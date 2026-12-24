@@ -323,19 +323,33 @@ def build_pohon_nangka_glb():
     leaf_dark = make_mat("JackfruitLeafDark", (0.11, 0.26, 0.08), roughness=0.46, coat=0.25)
     leaf_lit = make_mat("JackfruitLeafLit", (0.21, 0.39, 0.11), roughness=0.42, coat=0.30)
 
-    # Spiky Jackfruit rind texture
-    jf_diff, jf_norm = make_jackfruit_rind_textures(512)
+    # Spiky Jackfruit rind texture (prefer photorealistic Nano Banana seamless skin!)
+    nb_jf_path = os.path.join(ASSETS_DIR, "jackfruit-skin-nb.png")
     jf_mat = bpy.data.materials.new("JackfruitRind")
     jf_mat.use_nodes = True
     jnt = jf_mat.node_tree
     jbsdf = jnt.nodes["Principled BSDF"]
-    td = jnt.nodes.new("ShaderNodeTexImage"); td.image = jf_diff
-    tn = jnt.nodes.new("ShaderNodeTexImage"); tn.image = jf_norm
-    nm = jnt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.6
-    jnt.links.new(td.outputs["Color"], jbsdf.inputs["Base Color"])
-    jnt.links.new(tn.outputs["Color"], nm.inputs["Color"])
-    jnt.links.new(nm.outputs["Normal"], jbsdf.inputs["Normal"])
-    set_bsdf(jbsdf, ["Roughness"], 0.68)
+    if os.path.exists(nb_jf_path):
+        jimg = bpy.data.images.load(nb_jf_path)
+        jimg.colorspace_settings.name = "sRGB"
+        jimg.pack()
+        td = jnt.nodes.new("ShaderNodeTexImage"); td.image = jimg
+        jnt.links.new(td.outputs["Color"], jbsdf.inputs["Base Color"])
+        bump = jnt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.55
+        bump.inputs["Distance"].default_value = 0.025
+        jnt.links.new(td.outputs["Color"], bump.inputs["Height"])
+        jnt.links.new(bump.outputs["Normal"], jbsdf.inputs["Normal"])
+        set_bsdf(jbsdf, ["Roughness"], 0.64)
+    else:
+        jf_diff, jf_norm = make_jackfruit_rind_textures(512)
+        td = jnt.nodes.new("ShaderNodeTexImage"); td.image = jf_diff
+        tn = jnt.nodes.new("ShaderNodeTexImage"); tn.image = jf_norm
+        nm = jnt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 1.6
+        jnt.links.new(td.outputs["Color"], jbsdf.inputs["Base Color"])
+        jnt.links.new(tn.outputs["Color"], nm.inputs["Color"])
+        jnt.links.new(nm.outputs["Normal"], jbsdf.inputs["Normal"])
+        set_bsdf(jbsdf, ["Roughness"], 0.68)
 
     sap_mat = make_mat("AmberSapWound", (0.98, 0.72, 0.18), roughness=0.06, coat=1.0, emission=(1.0, 0.68, 0.14), emission_strength=2.1)
     cut_wood_mat = make_mat("FreshCutBark", (0.62, 0.42, 0.21), roughness=0.82)
@@ -440,27 +454,41 @@ def build_pohon_nangka_glb():
                 loop[uv_layer].uv = uv
     link_mesh("NangkaCanopy", lbm, [foliage_mat])
 
-    # 5 Hanging Buah Nangka with stems PHYSICALLY anchored into trunk/branches!
+    # 6 Hanging Buah Nangka with realistic pear/barrel profile & woody stems anchored to trunk/branches!
     fbm = bmesh.new()
     sbm = bmesh.new()
     fruit_specs = [
-        ((0.40, -0.05, 1.85), (0.58, -0.10, 1.50), 0.16, 1.48),
-        ((-0.38, -0.15, 2.05), (-0.56, -0.22, 1.66), 0.18, 1.52),
-        ((0.12, -0.39, 2.38), (0.20, -0.58, 2.00), 0.14, 1.42),
-        ((-0.24, 0.34, 2.22), (-0.36, 0.54, 1.84), 0.15, 1.45),
-        ((0.68, 0.25, 3.22), (0.76, 0.30, 2.78), 0.16, 1.50),
+        ((0.40, -0.05, 1.85), (0.60, -0.11, 1.48), 0.18, 1.48),
+        ((-0.38, -0.15, 2.08), (-0.58, -0.23, 1.66), 0.20, 1.52),
+        ((0.12, -0.39, 2.40), (0.22, -0.60, 1.98), 0.17, 1.44),
+        ((-0.24, 0.34, 2.24), (-0.38, 0.56, 1.84), 0.17, 1.46),
+        ((0.68, 0.25, 3.22), (0.78, 0.31, 2.74), 0.18, 1.50),
+        ((0.36, 0.28, 1.58), (0.56, 0.44, 1.24), 0.16, 1.40),
     ]
-    for anchor, center, rad, sy in fruit_specs:
-        add_cyl(sbm, anchor, (center[0], center[1], center[2] + rad * sy * 0.8), 0.022, 0.016, 6, 0)
+    for idx, (anchor, center, rad, sy) in enumerate(fruit_specs):
+        add_cyl(sbm, anchor, (center[0], center[1], center[2] + rad * sy * 0.84), 0.026, 0.018, 7, 0)
         ret = bmesh.ops.create_uvsphere(
-            fbm, u_segments=16, v_segments=12, radius=rad,
-            matrix=Matrix.Translation(center) @ Matrix.Diagonal((0.92, 0.92, sy, 1.0)),
+            fbm, u_segments=32, v_segments=24, radius=rad,
+            matrix=Matrix.Translation(center),
         )
         for v in ret["verts"]:
-            v.co.x += 0.008 * math.sin(v.co.z * 38.0 + math.atan2(v.co.y, v.co.x) * 8.0)
+            rel_x = v.co.x - center[0]
+            rel_y = v.co.y - center[1]
+            rel_z = v.co.z - center[2]
+            nz = max(-1.0, min(1.0, rel_z / max(0.01, rad)))
+            # Organic pear/barrel jackfruit silhouette (slightly heavier lower half + mild asymmetry)
+            pear = 1.0 + 0.14 * math.sin((nz - 0.35) * 2.2) - 0.12 * max(0.0, nz)
+            ang = math.atan2(rel_y, rel_x)
+            asym = 1.0 + 0.055 * math.sin(ang * 2.0 + idx * 1.3)
+            # Subtle 3D bumpy rind displacement matching the macro texture
+            bump = 0.0085 * math.sin(nz * 26.0 + ang * 11.0) * math.cos(nz * 19.0 - ang * 7.0)
+            r_mult = pear * asym
+            v.co.x = center[0] + rel_x * r_mult * 0.90 + math.cos(ang) * bump
+            v.co.y = center[1] + rel_y * r_mult * 0.90 + math.sin(ang) * bump
+            v.co.z = center[2] + rel_z * sy
             for f in v.link_faces:
                 f.smooth = True
-    add_box_uv(fbm, scale=1.8)
+    add_box_uv(fbm, scale=2.2)
     link_mesh("BuahNangka", fbm, [jf_mat])
     link_mesh("NangkaStems", sbm, [bark_mat])
 

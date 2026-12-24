@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { LoadedAssetBundle } from './AssetLoader';
+import { loadCutoutBotanicalTexture, loadHyperPBRTexture } from './NanoBananaTextures';
 import { WaterSystem } from './WaterSystem';
+import { assetUrl } from './WebGLPreflight';
 import {
   POND_CENTER,
   POND_RADIUS,
@@ -431,12 +433,32 @@ export class Environment {
         true,
         0.06,
       );
+      const jfPbr = loadHyperPBRTexture(assetUrl('assets/jackfruit-skin-nb.png'), {
+        repeatX: 2,
+        repeatY: 2,
+        normalStrength: 3.4,
+        baseRoughness: 0.66,
+        roughnessVariance: 0.32,
+      });
       nangka.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh && o.name.toLowerCase().includes('canopy')) {
-          const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        if (!(o as THREE.Mesh).isMesh) return;
+        const mesh = o as THREE.Mesh;
+        const lowName = o.name.toLowerCase();
+        if (lowName.includes('canopy')) {
+          const mat = mesh.material as THREE.MeshStandardMaterial;
           mat.alphaTest = 0.42;
           mat.transparent = false;
           mat.side = THREE.DoubleSide;
+        } else if (lowName.includes('buahnangka')) {
+          mesh.material = new THREE.MeshStandardMaterial({
+            map: jfPbr.map,
+            normalMap: jfPbr.normalMap,
+            normalScale: new THREE.Vector2(1.4, 1.4),
+            roughnessMap: jfPbr.roughnessMap,
+            roughness: 0.72,
+            metalness: 0.02,
+            envMapIntensity: 0.65,
+          });
         }
       });
       this.heroPropsRoot.add(nangka);
@@ -675,14 +697,8 @@ export class Environment {
       this.heroPropsRoot.add(placeExactModel(bundle.wooden_lantern_01.scene, lx, getTerrainHeight(lx, lz), lz, 0.4, 1.0, true, true, true));
     }
 
-    // 6. Single clean shrubs, ferns & gazania wildflowers (NO MORE 9.5m shrub walls!)
-    if (bundle.shrub_single) {
-      this.bushes.forEach((b, idx) => {
-        this.foliageRoot.add(
-          placeExactModel(bundle.shrub_single!.scene, b.x, getTerrainHeight(b.x, b.z), b.z, idx * 1.9, 0.95 + (idx % 2) * 0.2, true, true, true, 0.06),
-        );
-      });
-    }
+    // 6. Lush Nano Banana tropical bush clusters (1 draw call InstancedMesh replacing dried shrub_single!)
+    this.buildNanoBananaBushes();
     if (bundle.fern_single) {
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2;
@@ -702,6 +718,96 @@ export class Environment {
         );
       });
     }
+  }
+
+  private buildNanoBananaBushes(): void {
+    const bushTex = loadCutoutBotanicalTexture(assetUrl('assets/tropical-bush-nb.png'), 24, 2.4);
+
+    // Slightly curved vertical foliage card with bottom pivot at Y=0
+    const cardGeo = new THREE.PlaneGeometry(1.18, 1.08, 2, 2);
+    cardGeo.translate(0, 0.54, 0);
+    const pos = cardGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const arch = -(px * px) * 0.22 + (py / 1.08) * 0.06;
+      pos.setZ(i, arch);
+    }
+    cardGeo.computeVertexNormals();
+
+    const bushMat = new THREE.MeshStandardMaterial({
+      map: bushTex.map,
+      normalMap: bushTex.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      alphaTest: 0.36,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.68,
+      metalness: 0.0,
+      envMapIntensity: 0.55,
+    });
+
+    const extraSpots: { x: number; z: number; scale: number }[] = [
+      { x: -13.5, z: -2.0, scale: 1.25 },
+      { x: -11.5, z: -10.8, scale: 1.15 },
+      { x: -3.5, z: -13.2, scale: 1.2 },
+      { x: 3.5, z: -13.5, scale: 1.18 },
+      { x: 11.8, z: -10.5, scale: 1.28 },
+      { x: 13.8, z: -2.8, scale: 1.22 },
+      { x: 13.2, z: 5.2, scale: 1.15 },
+      { x: 8.6, z: 10.6, scale: 1.1 },
+      { x: -6.8, z: 11.8, scale: 1.18 },
+      { x: -14.2, z: 5.8, scale: 1.25 },
+    ];
+
+    const allCenters = [
+      ...this.bushes.map((b) => ({ x: b.x, z: b.z, scale: 1.05 })),
+      ...extraSpots,
+    ];
+    const cardsPerBush = 12;
+    const total = allCenters.length * cardsPerBush;
+    const inst = new THREE.InstancedMesh(cardGeo, bushMat, total);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const innerCol = new THREE.Color(0x7a9670);
+    const outerCol = new THREE.Color(0xe6f0d2);
+    const tmpCol = new THREE.Color();
+
+    let seed = 9197;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    let idx = 0;
+    for (const c of allCenters) {
+      const gy = getTerrainHeight(c.x, c.z);
+      for (let k = 0; k < cardsPerBush; k++) {
+        const isInner = k < 4;
+        const a = (k / (isInner ? 4 : 8)) * Math.PI * 2 + rand() * 0.45;
+        const rad = isInner ? rand() * 0.16 : 0.24 + rand() * 0.24;
+        const sc = c.scale * (isInner ? 0.92 + rand() * 0.2 : 0.78 + rand() * 0.34);
+        dummy.position.set(c.x + Math.cos(a) * rad, gy - 0.08, c.z + Math.sin(a) * rad);
+        dummy.rotation.set(
+          (isInner ? -0.1 : -0.22) + (rand() - 0.5) * 0.18,
+          a + Math.PI * 0.5 + (rand() - 0.5) * 0.55,
+          (rand() - 0.5) * 0.16,
+        );
+        dummy.scale.set(sc, sc * (0.85 + rand() * 0.28), sc);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+
+        tmpCol.copy(isInner ? innerCol : outerCol);
+        if (!isInner) tmpCol.offsetHSL((rand() - 0.5) * 0.03, 0, (rand() - 0.5) * 0.06);
+        inst.setColorAt(idx, tmpCol);
+        idx++;
+      }
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    this.foliageRoot.add(inst);
   }
 
   public getWalkableHeight(x: number, z: number): number {
