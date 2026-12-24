@@ -170,15 +170,26 @@
             <div id="start-loading-text" class="loading-text">Menyiapkan Kampung RT 04... 0%</div>
           </div>
 
+          <!-- Software / Caveat Performance Banner (non-blocking) -->
+          <div id="webgl-caveat-banner" class="webgl-caveat-banner hidden" role="status">
+            <span id="webgl-caveat-text">WebGL berjalan dalam mode software/performa rendah.</span>
+            <button id="btn-caveat-low" class="quick-pill" type="button">Aktifkan Mode Rendah</button>
+          </div>
+
           <!-- Friendly WebGL Error Boundary Panel -->
           <div id="webgl-error-panel" class="webgl-error-panel hidden" role="alert">
             <strong>Grafis 3D Tidak Dapat Dimulai</strong>
             <p id="webgl-error-text">
               Perangkat atau browser ini belum mengaktifkan akselerasi WebGL.
             </p>
-            <button id="btn-retry-boot" class="btn-secondary" type="button">
-              Muat Ulang Permainan
-            </button>
+            <div class="webgl-error-actions">
+              <button id="btn-force-low" class="btn-primary" type="button">
+                Tetap Coba (Mode Rendah)
+              </button>
+              <button id="btn-retry-boot" class="btn-secondary" type="button">
+                Muat Ulang Permainan
+              </button>
+            </div>
           </div>
 
           <button id="btn-start" class="btn-primary">Mulai Berburu Sore</button>
@@ -317,7 +328,10 @@
         <div class="photo-date-stamp">'97 08 17</div>
         <div class="photo-actions">
           <button id="btn-photo-snap" class="btn-primary photo-btn">📸 Unduh Foto PNG</button>
-          <button id="btn-photo-exit" class="btn-secondary photo-btn">✕ Kembali [V]</button>
+          <button id="btn-photo-exit" class="btn-secondary photo-btn" aria-label="Kembali dari Mode Potret">
+            <svg class="icon-close" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            <span>Kembali [V]</span>
+          </button>
         </div>
       </div>
 
@@ -334,7 +348,9 @@
               <h2>Jeda Permainan</h2>
               <p class="modal-sub">Waktu sore &amp; simulasi capung sedang dibekukan</p>
             </div>
-            <button id="btn-pause-close" class="close-btn" aria-label="Tutup">✕</button>
+            <button id="btn-pause-close" class="close-btn" aria-label="Tutup">
+              <svg class="icon-close" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
           </div>
 
           <div class="settings-list">
@@ -402,7 +418,9 @@
               <h2>Buku Catatan Capung — RT 04 (1997)</h2>
               <p class="modal-sub">Catatan buruan sore pakai lidi &amp; getah pohon nangka</p>
             </div>
-            <button id="btn-close-book" class="close-btn" aria-label="Tutup">✕</button>
+            <button id="btn-close-book" class="close-btn" aria-label="Tutup">
+              <svg class="icon-close" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
           </div>
           <div id="book-grid" class="book-grid"></div>
         </div>

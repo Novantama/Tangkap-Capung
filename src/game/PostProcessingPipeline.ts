@@ -1,28 +1,20 @@
 import * as THREE from 'three';
-import {
-  BlendFunction,
+import type {
   BloomEffect,
-  BrightnessContrastEffect,
   DepthOfFieldEffect,
   Effect,
   EffectComposer,
-  EffectPass,
   GodRaysEffect,
-  HueSaturationEffect,
-  RenderPass,
-  SMAAEffect,
-  SMAAPreset,
-  ToneMappingEffect,
-  ToneMappingMode,
-  VignetteEffect,
 } from 'postprocessing';
-import { N8AOPostPass } from 'n8ao';
+import type { N8AOPostPass } from 'n8ao';
 import type { GraphicsQuality } from './types';
 
-/**
- * Custom HDR-safe Golden-Hour Split-Tone Grade (warm sunlit highlights, rich cool-emerald shadows).
- * NaN-safe across HalfFloatType buffers.
- */
+type PostProcessingModule = typeof import('postprocessing');
+
+interface GradeEffectHandle extends Effect {
+  setWarmth(warmth: number, shadowCool: number): void;
+}
+
 const splitToneFragmentShader = /* glsl */ `
   uniform float uWarmth;
   uniform float uShadowCool;
@@ -37,23 +29,26 @@ const splitToneFragmentShader = /* glsl */ `
   }
 `;
 
-class GoldenHourGradeEffect extends Effect {
-  constructor() {
-    super('GoldenHourGradeEffect', splitToneFragmentShader, {
-      blendFunction: BlendFunction.NORMAL,
-      uniforms: new Map<string, THREE.Uniform<number>>([
-        ['uWarmth', new THREE.Uniform(0.065)],
-        ['uShadowCool', new THREE.Uniform(0.032)],
-      ]),
-    });
-  }
+function createGoldenHourGradeEffect(pp: PostProcessingModule): GradeEffectHandle {
+  class GoldenHourGradeEffect extends pp.Effect {
+    constructor() {
+      super('GoldenHourGradeEffect', splitToneFragmentShader, {
+        blendFunction: pp.BlendFunction.NORMAL,
+        uniforms: new Map<string, THREE.Uniform<number>>([
+          ['uWarmth', new THREE.Uniform(0.065)],
+          ['uShadowCool', new THREE.Uniform(0.032)],
+        ]),
+      });
+    }
 
-  public setWarmth(warmth: number, shadowCool: number): void {
-    const w = this.uniforms.get('uWarmth');
-    const c = this.uniforms.get('uShadowCool');
-    if (w) w.value = warmth;
-    if (c) c.value = shadowCool;
+    public setWarmth(warmth: number, shadowCool: number): void {
+      const w = this.uniforms.get('uWarmth');
+      const c = this.uniforms.get('uShadowCool');
+      if (w) w.value = warmth;
+      if (c) c.value = shadowCool;
+    }
   }
+  return new GoldenHourGradeEffect();
 }
 
 export interface QualityProfile {
@@ -120,36 +115,40 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   },
 };
 
+export interface PostProcessingOptions {
+  supportsHalfFloat?: boolean;
+  forceDirectRender?: boolean;
+  lockDprOne?: boolean;
+}
+
 /**
- * GTA VI / UE5-inspired HDR HalfFloatType Post-Processing Pipeline:
- * RenderPass -> N8AOPostPass -> GodRaysEffect + Mipmap HDR Bloom + Optional Bokeh DOF
- *            -> GoldenHourGrade + Vignette + AgX/ACES ToneMapping + SMAA
- *
- * Ensures single tone mapping (sets renderer.toneMapping = NoToneMapping when active).
+ * Lazy-loaded HDR HalfFloatType Post-Processing Pipeline:
+ * - Zero static runtime import of `postprocessing` or `n8ao`!
+ * - Preset `low` / `medium` or `forceDirectRender` NEVER downloads either chunk.
+ * - Direct hardware ACES render stays active immediately until async composer finishes building.
  */
 export class PostProcessingPipeline {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sunMesh: THREE.Mesh;
+  private readonly supportsHalfFloat: boolean;
+  private forceDirectRender: boolean;
+  private lockDprOne: boolean;
 
   private composer: EffectComposer | null = null;
   private n8aoPass: N8AOPostPass | null = null;
   private bloomEffect: BloomEffect | null = null;
   private godRaysEffect: GodRaysEffect | null = null;
   private dofEffect: DepthOfFieldEffect | null = null;
-  private gradeEffect: GoldenHourGradeEffect | null = null;
-  private bcEffect: BrightnessContrastEffect | null = null;
-  private hsEffect: HueSaturationEffect | null = null;
-  private vignetteEffect: VignetteEffect | null = null;
-  private toneEffect: ToneMappingEffect | null = null;
-  private smaaEffect: SMAAEffect | null = null;
+  private gradeEffect: GradeEffectHandle | null = null;
 
-  private readonly supportsHalfFloat: boolean;
   private quality: GraphicsQuality = 'high';
   private bloomEnabled = true;
-  private dofStrength = 0; // 0..1 smoothly blended in Portrait / Sap Dip views
+  private dofStrength = 0;
   private initialized = false;
+  private disposed = false;
+  private buildToken = 0;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -157,72 +156,99 @@ export class PostProcessingPipeline {
     camera: THREE.PerspectiveCamera,
     sunMesh: THREE.Mesh,
     initialQuality: GraphicsQuality = 'high',
-    supportsHalfFloat = true,
+    options: PostProcessingOptions = {},
   ) {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
     this.sunMesh = sunMesh;
     this.quality = initialQuality;
-    this.supportsHalfFloat = supportsHalfFloat;
+    this.supportsHalfFloat = options.supportsHalfFloat ?? true;
+    this.forceDirectRender = options.forceDirectRender ?? false;
+    this.lockDprOne = options.lockDprOne ?? false;
 
     this.rebuild(initialQuality);
   }
 
+  public setForceLowMode(enabled: boolean): void {
+    this.forceDirectRender = enabled;
+    this.lockDprOne = enabled;
+  }
+
+  private computeDpr(profile: QualityProfile): number {
+    if (this.lockDprOne) return 1;
+    const isMobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 820;
+    const dprCap = Math.min(profile.dprCap, isMobile ? 1.5 : 2.0);
+    return Math.min(window.devicePixelRatio || 1, dprCap);
+  }
+
   public rebuild(quality: GraphicsQuality): void {
     this.quality = quality;
+    const token = ++this.buildToken;
     const profile = QUALITY_PROFILES[quality];
 
-    this.dispose();
+    this.clearComposer();
 
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const isMobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 820;
-    const dprCap = Math.min(profile.dprCap, isMobile ? 1.5 : 2.0);
-    const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
-    this.renderer.setPixelRatio(dpr);
+    this.renderer.setPixelRatio(this.computeDpr(profile));
     this.renderer.setSize(w, h);
 
-    if (!profile.usePost || !this.supportsHalfFloat) {
-      // Direct hardware ACES tone mapping when post-processing or HalfFloat is unavailable
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = profile.exposure;
-      this.initialized = true;
+    // Always start with direct hardware ACES tone mapping so frames render immediately
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = profile.exposure;
+    this.initialized = true;
+
+    if (!profile.usePost || !this.supportsHalfFloat || this.forceDirectRender) {
       return;
     }
 
+    void this.loadAndBuildComposer(quality, profile, w, h, token);
+  }
+
+  private async loadAndBuildComposer(
+    quality: GraphicsQuality,
+    profile: QualityProfile,
+    w: number,
+    h: number,
+    token: number,
+  ): Promise<void> {
     try {
-      // Critical: avoid double tone mapping! ToneMappingEffect applies ACES once at end of HDR chain
-      this.renderer.toneMapping = THREE.NoToneMapping;
-      this.renderer.toneMappingExposure = profile.exposure;
+      const pp = await import('postprocessing');
+      if (this.disposed || token !== this.buildToken) return;
 
       const isWebGL2 = this.renderer.capabilities.isWebGL2;
-      this.composer = new EffectComposer(this.renderer, {
+      const composer = new pp.EffectComposer(this.renderer, {
         frameBufferType: THREE.HalfFloatType,
         multisampling: isWebGL2 && quality === 'ultra' ? 2 : 0,
       });
-      this.composer.setSize(w, h);
+      composer.setSize(w, h);
 
-      const renderPass = new RenderPass(this.scene, this.camera);
-      this.composer.addPass(renderPass);
+      composer.addPass(new pp.RenderPass(this.scene, this.camera));
 
+      let n8aoPass: N8AOPostPass | null = null;
       if (profile.useAO) {
         try {
-          this.n8aoPass = new N8AOPostPass(this.scene, this.camera, w, h);
-          this.n8aoPass.configuration.aoRadius = 1.1;
-          this.n8aoPass.configuration.distanceFalloff = 1.0;
-          this.n8aoPass.configuration.intensity = 1.65;
-          this.n8aoPass.configuration.halfRes = profile.aoHalfRes;
-          this.n8aoPass.configuration.screenSpaceRadius = false;
-          this.n8aoPass.setQualityMode('Medium');
-          this.composer.addPass(this.n8aoPass);
+          const { N8AOPostPass } = await import('n8ao');
+          if (this.disposed || token !== this.buildToken) {
+            composer.dispose();
+            return;
+          }
+          n8aoPass = new N8AOPostPass(this.scene, this.camera, w, h);
+          n8aoPass.configuration.aoRadius = 1.1;
+          n8aoPass.configuration.distanceFalloff = 1.0;
+          n8aoPass.configuration.intensity = 1.65;
+          n8aoPass.configuration.halfRes = profile.aoHalfRes;
+          n8aoPass.configuration.screenSpaceRadius = false;
+          n8aoPass.setQualityMode('Medium');
+          composer.addPass(n8aoPass);
         } catch (err) {
           console.warn('[PostProcessing] N8AO disabled due to init error:', err);
-          this.n8aoPass = null;
+          n8aoPass = null;
         }
       }
 
-      this.bloomEffect = new BloomEffect({
+      const bloomEffect = new pp.BloomEffect({
         mipmapBlur: true,
         resolutionScale: quality === 'ultra' ? 0.6 : 0.5,
         luminanceThreshold: 1.15,
@@ -230,16 +256,19 @@ export class PostProcessingPipeline {
         intensity: this.bloomEnabled ? 0.42 : 0.0,
         radius: 0.52,
       });
-      this.gradeEffect = new GoldenHourGradeEffect();
-      this.bcEffect = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.045 });
-      this.hsEffect = new HueSaturationEffect({ hue: 0.0, saturation: 0.08 });
-      this.vignetteEffect = new VignetteEffect({ eskil: false, offset: 0.28, darkness: 0.26 });
-      this.toneEffect = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
+      const gradeEffect = createGoldenHourGradeEffect(pp);
+      const bcEffect = new pp.BrightnessContrastEffect({ brightness: 0.0, contrast: 0.045 });
+      const hsEffect = new pp.HueSaturationEffect({ hue: 0.0, saturation: 0.08 });
+      const vignetteEffect = new pp.VignetteEffect({ eskil: false, offset: 0.28, darkness: 0.26 });
+      const toneEffect = new pp.ToneMappingEffect({ mode: pp.ToneMappingMode.ACES_FILMIC });
+
+      let godRaysEffect: GodRaysEffect | null = null;
+      let dofEffect: DepthOfFieldEffect | null = null;
 
       if (quality === 'ultra') {
         const effects1: Effect[] = [];
         if (profile.useGodRays) {
-          this.godRaysEffect = new GodRaysEffect(this.camera, this.sunMesh, {
+          godRaysEffect = new pp.GodRaysEffect(this.camera, this.sunMesh, {
             height: 320,
             density: 0.94,
             decay: 0.94,
@@ -247,55 +276,66 @@ export class PostProcessingPipeline {
             exposure: 0.3,
             samples: 36,
             clampMax: 0.85,
-            blendFunction: BlendFunction.SCREEN,
+            blendFunction: pp.BlendFunction.SCREEN,
           });
-          effects1.push(this.godRaysEffect);
+          effects1.push(godRaysEffect);
         }
-        effects1.push(this.bloomEffect);
+        effects1.push(bloomEffect);
         if (profile.dofMaxRadius > 0) {
-          this.dofEffect = new DepthOfFieldEffect(this.camera, {
+          dofEffect = new pp.DepthOfFieldEffect(this.camera, {
             focusDistance: 0.025,
             focalLength: 0.032,
             bokehScale: 0.0,
             height: 360,
           });
-          effects1.push(this.dofEffect);
+          effects1.push(dofEffect);
         }
-        this.composer.addPass(new EffectPass(this.camera, ...effects1));
-        this.smaaEffect = new SMAAEffect({ preset: SMAAPreset.MEDIUM });
-        this.composer.addPass(
-          new EffectPass(
+        composer.addPass(new pp.EffectPass(this.camera, ...effects1));
+        const smaaEffect = new pp.SMAAEffect({ preset: pp.SMAAPreset.MEDIUM });
+        composer.addPass(
+          new pp.EffectPass(
             this.camera,
-            this.gradeEffect,
-            this.bcEffect,
-            this.hsEffect,
-            this.vignetteEffect,
-            this.toneEffect,
-            this.smaaEffect,
+            gradeEffect,
+            bcEffect,
+            hsEffect,
+            vignetteEffect,
+            toneEffect,
+            smaaEffect,
           ),
         );
       } else {
-        // High (60 FPS default): single ultra-fast fused EffectPass (<1.5ms GPU cost!)
-        this.composer.addPass(
-          new EffectPass(
+        composer.addPass(
+          new pp.EffectPass(
             this.camera,
-            this.bloomEffect,
-            this.gradeEffect,
-            this.bcEffect,
-            this.hsEffect,
-            this.vignetteEffect,
-            this.toneEffect,
+            bloomEffect,
+            gradeEffect,
+            bcEffect,
+            hsEffect,
+            vignetteEffect,
+            toneEffect,
           ),
         );
       }
+
+      if (this.disposed || token !== this.buildToken) {
+        n8aoPass?.dispose();
+        composer.dispose();
+        return;
+      }
+
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.composer = composer;
+      this.n8aoPass = n8aoPass;
+      this.bloomEffect = bloomEffect;
+      this.godRaysEffect = godRaysEffect;
+      this.dofEffect = dofEffect;
+      this.gradeEffect = gradeEffect;
     } catch (err) {
       console.warn('[PostProcessing] Falling back to direct WebGLRenderer:', err);
-      this.dispose();
+      this.clearComposer();
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = profile.exposure;
     }
-
-    this.initialized = true;
   }
 
   public setBloomEnabled(enabled: boolean): void {
@@ -321,7 +361,6 @@ export class PostProcessingPipeline {
   }
 
   public updateDayGrade(dayProgress: number): void {
-    // Shift warmth smoothly from Golden Hour -> Deep Burnt Sunset -> Cool Maghrib Dusk
     if (this.gradeEffect) {
       if (dayProgress < 0.55) {
         const t = dayProgress / 0.55;
@@ -338,7 +377,6 @@ export class PostProcessingPipeline {
       }
     }
     if (this.godRaysEffect) {
-      // Fade sun rays softly as the sun sinks past Maghrib horizon
       const rayFactor = THREE.MathUtils.clamp(1.0 - dayProgress * 0.85, 0.15, 1.0);
       this.godRaysEffect.godRaysMaterial.uniforms.exposure.value = 0.34 * rayFactor;
     }
@@ -346,8 +384,7 @@ export class PostProcessingPipeline {
 
   public resize(width: number, height: number): void {
     const profile = QUALITY_PROFILES[this.quality];
-    const dpr = Math.min(window.devicePixelRatio || 1, profile.dprCap);
-    this.renderer.setPixelRatio(dpr);
+    this.renderer.setPixelRatio(this.computeDpr(profile));
     this.renderer.setSize(width, height);
     if (this.composer) {
       this.composer.setSize(width, height);
@@ -356,7 +393,7 @@ export class PostProcessingPipeline {
 
   public render(deltaSeconds: number): void {
     if (!this.initialized) return;
-    if (this.composer && QUALITY_PROFILES[this.quality].usePost) {
+    if (this.composer && QUALITY_PROFILES[this.quality].usePost && !this.forceDirectRender) {
       this.composer.render(deltaSeconds);
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -367,7 +404,7 @@ export class PostProcessingPipeline {
     return this.quality;
   }
 
-  public dispose(): void {
+  private clearComposer(): void {
     if (this.n8aoPass) {
       this.n8aoPass.dispose();
       this.n8aoPass = null;
@@ -380,10 +417,11 @@ export class PostProcessingPipeline {
     this.godRaysEffect = null;
     this.dofEffect = null;
     this.gradeEffect = null;
-    this.bcEffect = null;
-    this.hsEffect = null;
-    this.vignetteEffect = null;
-    this.toneEffect = null;
-    this.smaaEffect = null;
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.buildToken++;
+    this.clearComposer();
   }
 }

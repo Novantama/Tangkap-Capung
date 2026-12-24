@@ -197,6 +197,44 @@ async function runMobileE2E(browser, errors, fails) {
   await context.close();
 }
 
+async function runForceLowLazyCheck(browser, errors, fails) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  const requestedUrls = [];
+  page.on('request', (req) => requestedUrls.push(req.url()));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`[ForceLow] ${m.text()}`);
+  });
+  page.on('pageerror', (e) => errors.push(`[ForceLow pageerror] ${e.message}`));
+  page.on('response', (r) => {
+    if (r.status() >= 400) fails.push(`[ForceLow] ${r.status()} ${r.url()}`);
+  });
+
+  await page.goto(`${URL}?forceLow=1`, { waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForFunction(
+    () => window.__GAME_DEBUG__?.getBounds?.().loadedModels >= 13,
+    { timeout: 45000 },
+  );
+  const lazyAudit = {
+    fetchedN8AO: requestedUrls.some((u) => /n8ao/i.test(u)),
+    fetchedPostChunk: requestedUrls.some((u) => /\/assets\/build-/i.test(u)),
+    quality: await page.evaluate(() => window.__GAME_DEBUG__.getBounds().quality),
+    dpr: await page.evaluate(() => window.devicePixelRatio),
+    closeSvgCount: await page.evaluate(() => document.querySelectorAll('svg.icon-close').length),
+  };
+  console.log('10. FORCE-LOW LAZY AUDIT:', JSON.stringify(lazyAudit));
+  if (lazyAudit.fetchedN8AO || lazyAudit.fetchedPostChunk) {
+    throw new Error('Lazy postprocessing/n8ao chunk was loaded in forceLow=1 mode!');
+  }
+  if (lazyAudit.quality !== 'low') {
+    throw new Error(`Expected quality=low in forceLow=1, got ${lazyAudit.quality}`);
+  }
+  if (lazyAudit.closeSvgCount < 3) {
+    throw new Error(`Expected >=3 inline SVG close icons, got ${lazyAudit.closeSvgCount}`);
+  }
+  await context.close();
+}
+
 async function main() {
   await fs.mkdir(OUT_DIR, { recursive: true });
   const { chromium } = await loadPlaywright();
@@ -218,6 +256,7 @@ async function main() {
 
   await runDesktopE2E(browser, errors, fails);
   await runMobileE2E(browser, errors, fails);
+  await runForceLowLazyCheck(browser, errors, fails);
 
   console.log('CONSOLE ERRORS:', errors.length, errors);
   console.log('HTTP FAILURES:', fails.length, fails);

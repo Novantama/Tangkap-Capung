@@ -4,6 +4,8 @@ export interface WebGLCapability {
   supportsHalfFloat: boolean;
   maxTextureSize: number;
   isSoftware: boolean;
+  hasPerformanceCaveat: boolean;
+  caveatMessage?: string;
   reason?: string;
 }
 
@@ -18,37 +20,55 @@ export function assetUrl(relPath: string): string {
   return `${normalizedBase}${cleanRel}`;
 }
 
+function tryAcquireContext(
+  probe: HTMLCanvasElement,
+  failIfMajorPerformanceCaveat: boolean,
+): { gl: WebGL2RenderingContext | WebGLRenderingContext | null; isWebGL2: boolean } {
+  const attrs: WebGLContextAttributes = {
+    alpha: false,
+    antialias: false,
+    failIfMajorPerformanceCaveat,
+    stencil: false,
+  };
+
+  try {
+    const gl2 = probe.getContext('webgl2', attrs) as WebGL2RenderingContext | null;
+    if (gl2) return { gl: gl2, isWebGL2: true };
+  } catch {
+    // Fall through to WebGL1
+  }
+
+  try {
+    const gl1 = (probe.getContext('webgl', attrs) ||
+      probe.getContext('experimental-webgl', attrs)) as WebGLRenderingContext | null;
+    if (gl1) return { gl: gl1, isWebGL2: false };
+  } catch {
+    // No context available
+  }
+
+  return { gl: null, isWebGL2: false };
+}
+
 /**
- * Probes WebGL2/WebGL support on a temporary canvas without touching the main
- * `#game-canvas` context. Never throws.
+ * Probes WebGL2/WebGL support on a temporary canvas without touching `#game-canvas`.
+ * Never blocks software WebGL when it can still run; flags `hasPerformanceCaveat`
+ * so the UI can offer "Aktifkan Mode Rendah" / "Tetap Coba (Mode Rendah)".
  */
 export function checkWebGLSupport(): WebGLCapability {
   try {
     const probe = document.createElement('canvas');
-    const attrs: WebGLContextAttributes = {
-      alpha: false,
-      antialias: false,
-      failIfMajorPerformanceCaveat: false,
-      stencil: false,
-    };
 
-    let gl: WebGL2RenderingContext | WebGLRenderingContext | null = null;
-    let isWebGL2 = false;
+    // Stage 1: Check hardware-accelerated / non-caveat context
+    let { gl, isWebGL2 } = tryAcquireContext(probe, true);
+    let hasPerformanceCaveat = false;
 
-    try {
-      gl = probe.getContext('webgl2', attrs) as WebGL2RenderingContext | null;
-      if (gl) isWebGL2 = true;
-    } catch {
-      gl = null;
-    }
-
+    // Stage 2: If Stage 1 failed, retry allowing software/caveat WebGL
     if (!gl) {
-      try {
-        gl = (probe.getContext('webgl', attrs) ||
-          probe.getContext('experimental-webgl', attrs)) as WebGLRenderingContext | null;
-      } catch {
-        gl = null;
-      }
+      hasPerformanceCaveat = true;
+      const retryProbe = document.createElement('canvas');
+      const fallback = tryAcquireContext(retryProbe, false);
+      gl = fallback.gl;
+      isWebGL2 = fallback.isWebGL2;
     }
 
     if (!gl) {
@@ -58,8 +78,9 @@ export function checkWebGLSupport(): WebGLCapability {
         supportsHalfFloat: false,
         maxTextureSize: 0,
         isSoftware: false,
+        hasPerformanceCaveat: true,
         reason:
-          'Perangkat atau browser ini belum mengaktifkan akselerasi WebGL. Aktifkan hardware acceleration atau coba browser modern (Chrome, Edge, Firefox, Safari).',
+          'Perangkat atau browser ini belum mengaktifkan akselerasi WebGL. Aktifkan hardware acceleration, gunakan browser modern, atau coba tombol "Tetap Coba (Mode Rendah)".',
       };
     }
 
@@ -85,18 +106,19 @@ export function checkWebGLSupport(): WebGLCapability {
       // Keep default
     }
 
-    let isSoftware = false;
+    let isSoftware = hasPerformanceCaveat;
     try {
       const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
       if (debugInfo) {
         const rendererStr = String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || '');
-        isSoftware = /swiftshader|llvmpipe|software|mesa offscreen/i.test(rendererStr);
+        if (/swiftshader|llvmpipe|software|mesa offscreen/i.test(rendererStr)) {
+          isSoftware = true;
+        }
       }
     } catch {
-      isSoftware = false;
+      // Keep prior value
     }
 
-    // Release temporary probe context cleanly
     try {
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     } catch {
@@ -109,6 +131,11 @@ export function checkWebGLSupport(): WebGLCapability {
       supportsHalfFloat,
       maxTextureSize,
       isSoftware,
+      hasPerformanceCaveat: hasPerformanceCaveat || isSoftware,
+      caveatMessage:
+        hasPerformanceCaveat || isSoftware
+          ? 'WebGL berjalan dalam mode software/performa rendah. Disarankan memakai Mode Rendah agar lebih lancar.'
+          : undefined,
     };
   } catch (err) {
     return {
@@ -117,6 +144,7 @@ export function checkWebGLSupport(): WebGLCapability {
       supportsHalfFloat: false,
       maxTextureSize: 0,
       isSoftware: false,
+      hasPerformanceCaveat: true,
       reason: `Gagal memeriksa dukungan WebGL: ${err instanceof Error ? err.message : String(err)}`,
     };
   }

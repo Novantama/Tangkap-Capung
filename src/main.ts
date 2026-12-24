@@ -5,73 +5,85 @@ import { downloadEndCard } from './game/ShareCard';
 import { SPECIES_LIST, type GraphicsQuality, type HudSnapshot } from './game/types';
 import { checkWebGLSupport } from './game/WebGLPreflight';
 
-const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-const startScreen = document.getElementById('start-screen')!;
-const hud = document.getElementById('hud')!;
-const bookModal = document.getElementById('book-modal')!;
-const pauseModal = document.getElementById('pause-modal')!;
-const photoOverlay = document.getElementById('photo-overlay')!;
-const endScreen = document.getElementById('end-screen')!;
-const debugPanel = document.getElementById('debug-panel')!;
-const toastContainer = document.getElementById('toast-container')!;
-const floatingLayer = document.getElementById('floating-score-layer')!;
-const actionPrompt = document.getElementById('action-prompt')!;
-const contextLostBanner = document.getElementById('context-lost-banner')!;
+function getRequiredEl<T extends HTMLElement = HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Elemen DOM wajib #${id} tidak ditemukan.`);
+  return el as T;
+}
 
-const startLoading = document.getElementById('start-loading')!;
-const startLoadingFill = document.getElementById('start-loading-fill') as HTMLElement;
-const startLoadingText = document.getElementById('start-loading-text')!;
-const webglErrorPanel = document.getElementById('webgl-error-panel')!;
-const webglErrorText = document.getElementById('webgl-error-text')!;
-const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
-const startHighScore = document.getElementById('start-high-score')!;
-const startSpeciesCount = document.getElementById('start-species-count')!;
-const startBtnAudio = document.getElementById('start-btn-audio')!;
-const startSelectQuality = document.getElementById('start-select-quality') as HTMLSelectElement;
+function getOptionalEl<T extends HTMLElement = HTMLElement>(id: string): T | null {
+  return document.getElementById(id) as T | null;
+}
 
-const elScore = document.getElementById('hud-score')!;
-const elComboBlock = document.getElementById('hud-combo-block')!;
-const elComboDivider = document.getElementById('hud-combo-divider')!;
-const elCombo = document.getElementById('hud-combo')!;
-const elSpecies = document.getElementById('hud-species')!;
-const elTimePhase = document.getElementById('hud-time-phase')!;
-const elClock = document.getElementById('hud-clock')!;
-const elTimeFill = document.getElementById('hud-time-fill') as HTMLElement;
-const elQuest = document.getElementById('hud-quest')!;
-const elStance = document.getElementById('hud-stance')!;
-const elNoiseFill = document.getElementById('hud-noise-fill') as HTMLElement;
-const elSapLabel = document.getElementById('hud-sap-label')!;
-const elSapDrops = document.getElementById('hud-sap-drops')!;
-const elHintBar = document.getElementById('hud-hint-bar')!;
-const elTouchDip = document.getElementById('touch-dip')!;
-const elBookGrid = document.getElementById('book-grid')!;
+const canvas = getRequiredEl<HTMLCanvasElement>('game-canvas');
+const startScreen = getRequiredEl('start-screen');
+const hud = getRequiredEl('hud');
+const bookModal = getRequiredEl('book-modal');
+const pauseModal = getRequiredEl('pause-modal');
+const photoOverlay = getRequiredEl('photo-overlay');
+const endScreen = getRequiredEl('end-screen');
+const debugPanel = getRequiredEl('debug-panel');
+const toastContainer = getRequiredEl('toast-container');
+const floatingLayer = getRequiredEl('floating-score-layer');
+const actionPrompt = getRequiredEl('action-prompt');
+const contextLostBanner = getRequiredEl('context-lost-banner');
 
-const elDbgFps = document.getElementById('dbg-fps')!;
-const elDbgQuality = document.getElementById('dbg-quality')!;
-const elDbgModels = document.getElementById('dbg-models')!;
-const elDbgCalls = document.getElementById('dbg-calls')!;
-const elDbgTris = document.getElementById('dbg-tris')!;
-const elDbgDpr = document.getElementById('dbg-dpr')!;
-const elDbgBugs = document.getElementById('dbg-bugs')!;
-const elFocusWrap = document.getElementById('focus-ring-wrap')!;
-const elFocusInner = document.getElementById('focus-ring-inner') as HTMLElement;
-const elFocusLabel = document.getElementById('focus-ring-label')!;
+const startLoading = getRequiredEl('start-loading');
+const startLoadingFill = getRequiredEl<HTMLElement>('start-loading-fill');
+const startLoadingText = getRequiredEl('start-loading-text');
+const webglCaveatBanner = getOptionalEl('webgl-caveat-banner');
+const webglCaveatText = getOptionalEl('webgl-caveat-text');
+const webglErrorPanel = getRequiredEl('webgl-error-panel');
+const webglErrorText = getRequiredEl('webgl-error-text');
+const btnStart = getRequiredEl<HTMLButtonElement>('btn-start');
+const startHighScore = getRequiredEl('start-high-score');
+const startSpeciesCount = getRequiredEl('start-species-count');
+const startBtnAudio = getRequiredEl('start-btn-audio');
+const startSelectQuality = getRequiredEl<HTMLSelectElement>('start-select-quality');
+
+const elScore = getRequiredEl('hud-score');
+const elComboBlock = getRequiredEl('hud-combo-block');
+const elComboDivider = getRequiredEl('hud-combo-divider');
+const elCombo = getRequiredEl('hud-combo');
+const elSpecies = getRequiredEl('hud-species');
+const elTimePhase = getRequiredEl('hud-time-phase');
+const elClock = getRequiredEl('hud-clock');
+const elTimeFill = getRequiredEl<HTMLElement>('hud-time-fill');
+const elQuest = getRequiredEl('hud-quest');
+const elStance = getRequiredEl('hud-stance');
+const elNoiseFill = getRequiredEl<HTMLElement>('hud-noise-fill');
+const elSapLabel = getRequiredEl('hud-sap-label');
+const elSapDrops = getRequiredEl('hud-sap-drops');
+const elHintBar = getRequiredEl('hud-hint-bar');
+const elTouchDip = getRequiredEl('touch-dip');
+const elBookGrid = getRequiredEl('book-grid');
+
+const elDbgFps = getRequiredEl('dbg-fps');
+const elDbgQuality = getRequiredEl('dbg-quality');
+const elDbgModels = getRequiredEl('dbg-models');
+const elDbgCalls = getRequiredEl('dbg-calls');
+const elDbgTris = getRequiredEl('dbg-tris');
+const elDbgDpr = getRequiredEl('dbg-dpr');
+const elDbgBugs = getRequiredEl('dbg-bugs');
+const elFocusWrap = getRequiredEl('focus-ring-wrap');
+const elFocusInner = getRequiredEl<HTMLElement>('focus-ring-inner');
+const elFocusLabel = getRequiredEl('focus-ring-label');
 
 // Pause modal settings inputs
-const optBgm = document.getElementById('opt-bgm') as HTMLInputElement;
-const optBgmVal = document.getElementById('opt-bgm-val')!;
-const optSfx = document.getElementById('opt-sfx') as HTMLInputElement;
-const optSfxVal = document.getElementById('opt-sfx-val')!;
-const optMute = document.getElementById('opt-mute') as HTMLInputElement;
-const optQuality = document.getElementById('opt-quality') as HTMLSelectElement;
-const optBloom = document.getElementById('opt-bloom') as HTMLInputElement;
-const optSens = document.getElementById('opt-sens') as HTMLInputElement;
-const optSensVal = document.getElementById('opt-sens-val')!;
-const optInvertY = document.getElementById('opt-invert-y') as HTMLInputElement;
-const optShowHints = document.getElementById('opt-show-hints') as HTMLInputElement;
+const optBgm = getRequiredEl<HTMLInputElement>('opt-bgm');
+const optBgmVal = getRequiredEl('opt-bgm-val');
+const optSfx = getRequiredEl<HTMLInputElement>('opt-sfx');
+const optSfxVal = getRequiredEl('opt-sfx-val');
+const optMute = getRequiredEl<HTMLInputElement>('opt-mute');
+const optQuality = getRequiredEl<HTMLSelectElement>('opt-quality');
+const optBloom = getRequiredEl<HTMLInputElement>('opt-bloom');
+const optSens = getRequiredEl<HTMLInputElement>('opt-sens');
+const optSensVal = getRequiredEl('opt-sens-val');
+const optInvertY = getRequiredEl<HTMLInputElement>('opt-invert-y');
+const optShowHints = getRequiredEl<HTMLInputElement>('opt-show-hints');
 
 let engine: GameEngine | null = null;
-let fallbackSave: SaveDataV1 = loadSave();
+const fallbackSave: SaveDataV1 = loadSave();
 let bookOpen = false;
 let pauseOpen = false;
 let photoModeActive = false;
@@ -138,9 +150,9 @@ function setControlTab(device: 'keyboard' | 'touch' | 'gamepad'): void {
   document.querySelectorAll('.ctrl-tab').forEach((btn) => {
     btn.classList.toggle('active', (btn as HTMLElement).dataset.ctrlTab === device);
   });
-  document.getElementById('ctrl-panel-keyboard')!.classList.toggle('hidden', device !== 'keyboard');
-  document.getElementById('ctrl-panel-touch')!.classList.toggle('hidden', device !== 'touch');
-  document.getElementById('ctrl-panel-gamepad')!.classList.toggle('hidden', device !== 'gamepad');
+  getOptionalEl('ctrl-panel-keyboard')?.classList.toggle('hidden', device !== 'keyboard');
+  getOptionalEl('ctrl-panel-touch')?.classList.toggle('hidden', device !== 'touch');
+  getOptionalEl('ctrl-panel-gamepad')?.classList.toggle('hidden', device !== 'gamepad');
 }
 
 function renderBook(): void {
@@ -199,7 +211,6 @@ function renderHud(snap: HudSnapshot): void {
   elTimeFill.style.width = `${(snap.dayProgress * 100).toFixed(1)}%`;
   elQuest.textContent = snap.questText;
 
-  // Stance badge & stealth noise meter
   elStance.className = `stance-badge ${snap.stance}`;
   if (snap.stance === 'crouch') {
     elStance.textContent = '🤫 Mengendap';
@@ -211,7 +222,6 @@ function renderHud(snap: HudSnapshot): void {
   elNoiseFill.style.width = `${Math.round(snap.noiseLevel * 100)}%`;
   elNoiseFill.dataset.stance = snap.stance;
 
-  // Sap status & 5 drops
   if (snap.sapCharges === 0) {
     elSapLabel.textContent = 'Habis!';
     elSapLabel.className = 'sap-status dry';
@@ -230,7 +240,6 @@ function renderHud(snap: HudSnapshot): void {
 
   elTouchDip.classList.toggle('glow-active', snap.nearTree || snap.sapCharges === 0);
 
-  // Hold-to-Stalk Focus Aim Ring
   if (snap.focusActive) {
     elFocusWrap.classList.remove('hidden');
     const scale = Math.max(0.28, 1.35 - snap.focusProgress * 1.0);
@@ -250,7 +259,6 @@ function renderHud(snap: HudSnapshot): void {
     actionPrompt.classList.add('hidden');
   }
 
-  // Debug info
   elDbgFps.textContent = String(snap.fps);
   elDbgQuality.textContent = snap.quality;
   elDbgModels.textContent = String(snap.loadedModels);
@@ -306,11 +314,18 @@ function toggleDebug(): void {
 
 function showEndScreen(snap: HudSnapshot): void {
   const discoveredCount = Object.values(snap.speciesCaught).filter((n) => n > 0).length;
-  document.getElementById('end-score')!.textContent = snap.score.toLocaleString('id-ID');
-  document.getElementById('end-total')!.textContent = String(snap.totalCaught);
-  document.getElementById('end-species')!.textContent = `${discoveredCount}/${SPECIES_LIST.length}`;
-  document.getElementById('end-combo')!.textContent = `x${snap.bestCombo}`;
-  document.getElementById('end-record-badge')!.classList.toggle('hidden', !snap.isNewRecord);
+  const endScore = getOptionalEl('end-score');
+  const endTotal = getOptionalEl('end-total');
+  const endSpecies = getOptionalEl('end-species');
+  const endCombo = getOptionalEl('end-combo');
+  const endRecordBadge = getOptionalEl('end-record-badge');
+
+  if (endScore) endScore.textContent = snap.score.toLocaleString('id-ID');
+  if (endTotal) endTotal.textContent = String(snap.totalCaught);
+  if (endSpecies) endSpecies.textContent = `${discoveredCount}/${SPECIES_LIST.length}`;
+  if (endCombo) endCombo.textContent = `x${snap.bestCombo}`;
+  endRecordBadge?.classList.toggle('hidden', !snap.isNewRecord);
+
   setPhotoModeUI(false);
   pauseOpen = false;
   pauseModal.classList.add('hidden');
@@ -325,6 +340,12 @@ function showBootError(message: string): void {
   btnStart.disabled = true;
 }
 
+function hideBootError(): void {
+  webglErrorPanel.classList.add('hidden');
+  startLoading.classList.remove('hidden');
+  btnStart.disabled = false;
+}
+
 function applySettingUpdate(partial: Partial<SaveDataV1['settings']>): void {
   if (engine) {
     engine.updateSettings(partial);
@@ -335,171 +356,32 @@ function applySettingUpdate(partial: Partial<SaveDataV1['settings']>): void {
   syncSettingsUI();
 }
 
-// ============================================================
-// 1. WIRE ALL UI & KEYBOARD LISTENERS FIRST (NEVER SILENT FAIL)
-// ============================================================
-refreshStartBadges();
-syncSettingsUI();
-
-const initialTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-setControlTab(initialTouch ? 'touch' : 'keyboard');
-
-// Open debug panel automatically only if URL has ?debug=1
-if (new URLSearchParams(window.location.search).get('debug') === '1') {
-  debugPanel.classList.remove('hidden');
-}
-
-document.querySelectorAll('.ctrl-tab').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const tab = (btn as HTMLElement).dataset.ctrlTab as 'keyboard' | 'touch' | 'gamepad';
-    setControlTab(tab);
-  });
-});
-
-document.getElementById('btn-retry-boot')!.addEventListener('click', () => {
-  window.location.reload();
-});
-
-btnStart.addEventListener('click', () => {
-  if (!engine) {
-    showBootError('Mesin 3D belum siap. Silakan muat ulang halaman ini.');
-    return;
-  }
-  startScreen.classList.add('hidden');
-  hud.classList.remove('hidden');
-  setPhotoModeUI(false);
-  scheduleHintFade();
+function bootEngine(forceLowMode = false): void {
   try {
-    engine.start();
-  } catch (err) {
-    console.warn('[Main] engine.start warning:', err);
-  }
-  showToast('Mengendaplah pelan [C/Ctrl] untuk mendekati capung!');
-});
+    const caps = checkWebGLSupport();
+    if (!caps.ok && !forceLowMode) {
+      showBootError(caps.reason ?? 'WebGL tidak tersedia di perangkat ini.');
+      return;
+    }
 
-document.getElementById('start-btn-book')!.addEventListener('click', () => toggleBook(true));
+    if (engine) {
+      engine.dispose();
+      engine = null;
+    }
 
-startBtnAudio.addEventListener('click', () => {
-  const nextMuted = !getActiveSave().settings.muted;
-  applySettingUpdate({ muted: nextMuted });
-});
+    hideBootError();
+    if (forceLowMode) {
+      webglCaveatBanner?.classList.add('hidden');
+      fallbackSave.settings.quality = 'low';
+      fallbackSave.settings.bloom = false;
+      writeSave(fallbackSave);
+    } else if (caps.hasPerformanceCaveat && webglCaveatBanner) {
+      if (webglCaveatText && caps.caveatMessage) {
+        webglCaveatText.textContent = caps.caveatMessage;
+      }
+      webglCaveatBanner.classList.remove('hidden');
+    }
 
-startSelectQuality.addEventListener('change', () => {
-  applySettingUpdate({ quality: startSelectQuality.value as GraphicsQuality });
-});
-
-document.getElementById('btn-book')!.addEventListener('click', (e) => {
-  (e.currentTarget as HTMLElement).blur();
-  toggleBook();
-});
-document.getElementById('btn-close-book')!.addEventListener('click', () => toggleBook(false));
-
-document.getElementById('btn-cam')!.addEventListener('click', (e) => {
-  (e.currentTarget as HTMLElement).blur();
-  const active = engine?.togglePortraitCamera() ?? false;
-  setPhotoModeUI(active);
-});
-
-document.getElementById('btn-pause')!.addEventListener('click', (e) => {
-  (e.currentTarget as HTMLElement).blur();
-  togglePause();
-});
-
-document.getElementById('btn-pause-close')!.addEventListener('click', () => togglePause(false));
-document.getElementById('btn-pause-resume')!.addEventListener('click', () => togglePause(false));
-
-document.getElementById('btn-pause-restart')!.addEventListener('click', () => {
-  togglePause(false);
-  setPhotoModeUI(false);
-  scheduleHintFade();
-  engine?.restart();
-});
-
-document.getElementById('btn-pause-menu')!.addEventListener('click', () => {
-  pauseOpen = false;
-  bookOpen = false;
-  pauseModal.classList.add('hidden');
-  bookModal.classList.add('hidden');
-  hud.classList.add('hidden');
-  setPhotoModeUI(false);
-  startScreen.classList.remove('hidden');
-  refreshStartBadges();
-  engine?.returnToMenu();
-});
-
-// Pause settings bindings
-optBgm.addEventListener('input', () => {
-  const v = Number(optBgm.value) / 100;
-  applySettingUpdate({ bgmVolume: v });
-});
-optSfx.addEventListener('input', () => {
-  const v = Number(optSfx.value) / 100;
-  applySettingUpdate({ sfxVolume: v });
-});
-optMute.addEventListener('change', () => applySettingUpdate({ muted: optMute.checked }));
-optQuality.addEventListener('change', () =>
-  applySettingUpdate({ quality: optQuality.value as GraphicsQuality }),
-);
-optBloom.addEventListener('change', () => applySettingUpdate({ bloom: optBloom.checked }));
-optSens.addEventListener('input', () => {
-  applySettingUpdate({ sensitivity: Number(optSens.value) / 100 });
-});
-optInvertY.addEventListener('change', () => applySettingUpdate({ invertY: optInvertY.checked }));
-optShowHints.addEventListener('change', () => {
-  applySettingUpdate({ showHints: optShowHints.checked });
-  scheduleHintFade();
-});
-
-// Photo mode 1997 buttons
-document.getElementById('btn-photo-snap')!.addEventListener('click', () => {
-  const url = engine?.captureAnalogPhoto();
-  if (url) showToast('📸 Foto kenangan 1997 berhasil diunduh!');
-});
-document.getElementById('btn-photo-exit')!.addEventListener('click', () => {
-  const active = engine?.togglePortraitCamera() ?? false;
-  setPhotoModeUI(active);
-});
-
-// End screen buttons
-document.getElementById('btn-download-card')!.addEventListener('click', () => {
-  if (lastSnapshot) {
-    downloadEndCard(lastSnapshot);
-    showToast('🖼️ Kartu hasil sore berhasil diunduh!');
-  }
-});
-document.getElementById('btn-end-book')!.addEventListener('click', () => {
-  renderBook();
-  bookModal.classList.remove('hidden');
-  bookOpen = true;
-});
-document.getElementById('btn-restart')!.addEventListener('click', () => {
-  endScreen.classList.add('hidden');
-  bookModal.classList.add('hidden');
-  bookOpen = false;
-  setPhotoModeUI(false);
-  scheduleHintFade();
-  engine?.restart();
-});
-
-// Fallback keyboard shortcut binding if WebGL fails to boot (so B/F3/Esc always work!)
-window.addEventListener('keydown', (e) => {
-  if (engine) return;
-  if (e.code === 'KeyB') toggleBook();
-  if (e.code === 'F3' || (e.code === 'KeyD' && e.shiftKey)) {
-    e.preventDefault();
-    toggleDebug();
-  }
-  if (e.code === 'Escape' && bookOpen) toggleBook(false);
-});
-
-// ============================================================
-// 2. PREFLIGHT WEBGL & BOOT GAME ENGINE SAFELY
-// ============================================================
-try {
-  const caps = checkWebGLSupport();
-  if (!caps.ok) {
-    showBootError(caps.reason ?? 'WebGL tidak tersedia di perangkat ini.');
-  } else {
     engine = new GameEngine(
       canvas,
       {
@@ -531,13 +413,192 @@ try {
         },
       },
       caps,
+      { forceLowMode },
     );
     refreshStartBadges();
     syncSettingsUI();
+  } catch (err) {
+    console.error('[Main] Fatal boot error:', err);
+    showBootError(
+      `Gagal memulai grafis 3D: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
-} catch (err) {
-  console.error('[Main] Fatal boot error:', err);
-  showBootError(
-    `Gagal memulai grafis 3D: ${err instanceof Error ? err.message : String(err)}`,
-  );
 }
+
+// ============================================================
+// 0. GLOBAL ERROR & UNHANDLED REJECTION HANDLERS
+// ============================================================
+window.addEventListener('error', (event) => {
+  console.error('[GlobalError]', event.message, event.error);
+  if (!engine && !startScreen.classList.contains('hidden')) {
+    showBootError(`Terjadi kesalahan saat memuat game: ${event.message}`);
+  }
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason instanceof Error ? event.reason.message : String(event.reason);
+  console.error('[UnhandledRejection]', reason);
+  if (!engine && !startScreen.classList.contains('hidden')) {
+    showBootError(`Terjadi kesalahan tak terduga saat memuat game: ${reason}`);
+  }
+});
+
+// ============================================================
+// 1. WIRE ALL UI & KEYBOARD LISTENERS FIRST
+// ============================================================
+refreshStartBadges();
+syncSettingsUI();
+
+const initialTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+setControlTab(initialTouch ? 'touch' : 'keyboard');
+
+const params = new URLSearchParams(window.location.search);
+if (params.get('debug') === '1') {
+  debugPanel.classList.remove('hidden');
+}
+
+document.querySelectorAll('.ctrl-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tab = (btn as HTMLElement).dataset.ctrlTab as 'keyboard' | 'touch' | 'gamepad';
+    setControlTab(tab);
+  });
+});
+
+getOptionalEl('btn-retry-boot')?.addEventListener('click', () => {
+  window.location.reload();
+});
+
+getOptionalEl('btn-force-low')?.addEventListener('click', () => {
+  bootEngine(true);
+});
+
+getOptionalEl('btn-caveat-low')?.addEventListener('click', () => {
+  applySettingUpdate({ quality: 'low', bloom: false });
+  webglCaveatBanner?.classList.add('hidden');
+  showToast('Mode Rendah aktif — grafis ringan tanpa post-processing.');
+});
+
+btnStart.addEventListener('click', () => {
+  if (!engine) {
+    showBootError('Mesin 3D belum siap. Silakan muat ulang atau coba Mode Rendah.');
+    return;
+  }
+  startScreen.classList.add('hidden');
+  hud.classList.remove('hidden');
+  setPhotoModeUI(false);
+  scheduleHintFade();
+  try {
+    engine.start();
+  } catch (err) {
+    console.warn('[Main] engine.start warning:', err);
+  }
+  showToast('Mengendaplah pelan [C/Ctrl] untuk mendekati capung!');
+});
+
+getOptionalEl('start-btn-book')?.addEventListener('click', () => toggleBook(true));
+
+startBtnAudio.addEventListener('click', () => {
+  const nextMuted = !getActiveSave().settings.muted;
+  applySettingUpdate({ muted: nextMuted });
+});
+
+startSelectQuality.addEventListener('change', () => {
+  applySettingUpdate({ quality: startSelectQuality.value as GraphicsQuality });
+});
+
+getOptionalEl('btn-book')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  toggleBook();
+});
+getOptionalEl('btn-close-book')?.addEventListener('click', () => toggleBook(false));
+
+getOptionalEl('btn-cam')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  const active = engine?.togglePortraitCamera() ?? false;
+  setPhotoModeUI(active);
+});
+
+getOptionalEl('btn-pause')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  togglePause();
+});
+
+getOptionalEl('btn-pause-close')?.addEventListener('click', () => togglePause(false));
+getOptionalEl('btn-pause-resume')?.addEventListener('click', () => togglePause(false));
+
+getOptionalEl('btn-pause-restart')?.addEventListener('click', () => {
+  togglePause(false);
+  setPhotoModeUI(false);
+  scheduleHintFade();
+  engine?.restart();
+});
+
+getOptionalEl('btn-pause-menu')?.addEventListener('click', () => {
+  pauseOpen = false;
+  bookOpen = false;
+  pauseModal.classList.add('hidden');
+  bookModal.classList.add('hidden');
+  hud.classList.add('hidden');
+  setPhotoModeUI(false);
+  startScreen.classList.remove('hidden');
+  refreshStartBadges();
+  engine?.returnToMenu();
+});
+
+optBgm.addEventListener('input', () => applySettingUpdate({ bgmVolume: Number(optBgm.value) / 100 }));
+optSfx.addEventListener('input', () => applySettingUpdate({ sfxVolume: Number(optSfx.value) / 100 }));
+optMute.addEventListener('change', () => applySettingUpdate({ muted: optMute.checked }));
+optQuality.addEventListener('change', () =>
+  applySettingUpdate({ quality: optQuality.value as GraphicsQuality }),
+);
+optBloom.addEventListener('change', () => applySettingUpdate({ bloom: optBloom.checked }));
+optSens.addEventListener('input', () => applySettingUpdate({ sensitivity: Number(optSens.value) / 100 }));
+optInvertY.addEventListener('change', () => applySettingUpdate({ invertY: optInvertY.checked }));
+optShowHints.addEventListener('change', () => {
+  applySettingUpdate({ showHints: optShowHints.checked });
+  scheduleHintFade();
+});
+
+getOptionalEl('btn-photo-snap')?.addEventListener('click', () => {
+  const url = engine?.captureAnalogPhoto();
+  if (url) showToast('📸 Foto kenangan 1997 berhasil diunduh!');
+});
+getOptionalEl('btn-photo-exit')?.addEventListener('click', () => {
+  const active = engine?.togglePortraitCamera() ?? false;
+  setPhotoModeUI(active);
+});
+
+getOptionalEl('btn-download-card')?.addEventListener('click', () => {
+  if (lastSnapshot) {
+    downloadEndCard(lastSnapshot);
+    showToast('🖼️ Kartu hasil sore berhasil diunduh!');
+  }
+});
+getOptionalEl('btn-end-book')?.addEventListener('click', () => {
+  renderBook();
+  bookModal.classList.remove('hidden');
+  bookOpen = true;
+});
+getOptionalEl('btn-restart')?.addEventListener('click', () => {
+  endScreen.classList.add('hidden');
+  bookModal.classList.add('hidden');
+  bookOpen = false;
+  setPhotoModeUI(false);
+  scheduleHintFade();
+  engine?.restart();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (engine) return;
+  if (e.code === 'KeyB') toggleBook();
+  if (e.code === 'F3' || (e.code === 'KeyD' && e.shiftKey)) {
+    e.preventDefault();
+    toggleDebug();
+  }
+  if (e.code === 'Escape' && bookOpen) toggleBook(false);
+});
+
+// ============================================================
+// 2. PREFLIGHT WEBGL & BOOT GAME ENGINE SAFELY
+// ============================================================
+bootEngine(params.get('forceLow') === '1');
