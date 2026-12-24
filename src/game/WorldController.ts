@@ -66,11 +66,11 @@ export class WorldController {
     supportsHalfFloat: boolean,
     forceLowMode: boolean,
   ) {
-    this.fog = new THREE.Fog(0xf2be82, 28, 86);
+    this.fog = new THREE.Fog(0xf2be82, profile.fogNear, profile.fogFar);
     scene.fog = this.fog;
 
     this.sunLight = new THREE.DirectionalLight(0xffe1a8, 2.05);
-    this.sunLight.castShadow = true;
+    this.sunLight.castShadow = profile.shadows;
     this.sunLight.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 65;
@@ -156,6 +156,9 @@ export class WorldController {
     supportsHalfFloat: boolean,
     forceLowMode: boolean,
   ): void {
+    this.sunLight.castShadow = profile.shadows;
+    this.fog.near = profile.fogNear;
+    this.fog.far = profile.fogFar;
     if (this.sunLight.shadow.mapSize.x !== profile.shadowSize) {
       this.sunLight.shadow.map?.dispose();
       this.sunLight.shadow.map = null;

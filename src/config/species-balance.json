@@ -1,0 +1,158 @@
+{
+  "version": 1,
+  "timeWindow": {
+    "startHour": 16.0,
+    "endHour": 18.0,
+    "magribWarningHour": 17.75
+  },
+  "sapSystem": {
+    "maxDrops": 5,
+    "freshThreshold": 3,
+    "dryingThreshold": 1,
+    "freshCatchBonus": 1.0,
+    "dryingCatchBonus": 0.72,
+    "reapplyRadiusMeters": 2.6
+  },
+  "focusMechanic": {
+    "holdDurationSec": 1.15,
+    "sweetSpotMin": 0.62,
+    "sweetSpotMax": 0.88,
+    "fovZoomDeltaDeg": -9,
+    "hitstopMs": 60,
+    "perfectScoreMultiplier": 1.5
+  },
+  "species": [
+    {
+      "id": "capung_rumput",
+      "name": "Capung Rumput",
+      "rarity": "Umum",
+      "silhouette": "assets/kit/silhouettes/capung-1.svg",
+      "habitat": "Rumput lapang & pagar bambu",
+      "spawnWindow": [
+        16.0,
+        18.0
+      ],
+      "baseScore": 100,
+      "alertRadiusMeters": {
+        "crouch": 1.6,
+        "walk": 3.2,
+        "run": 6.0
+      },
+      "perchDurationSec": [
+        5.0,
+        9.0
+      ],
+      "note1997": "Paling sering hinggap di ujung alang-alang dekat lapangan voli RT 04."
+    },
+    {
+      "id": "capung_merah",
+      "name": "Capung Merah",
+      "rarity": "Umum",
+      "silhouette": "assets/kit/silhouettes/capung-2.svg",
+      "habitat": "Bunga pekarangan & semak",
+      "spawnWindow": [
+        16.0,
+        17.5
+      ],
+      "baseScore": 140,
+      "alertRadiusMeters": {
+        "crouch": 1.9,
+        "walk": 3.8,
+        "run": 7.0
+      },
+      "perchDurationSec": [
+        4.0,
+        7.5
+      ],
+      "note1997": "Warnanya mencolok di bunga soka sore hari, tapi gampang kaget kalau berlari."
+    },
+    {
+      "id": "capung_jarum_biru",
+      "name": "Capung Jarum Biru",
+      "rarity": "Cukup Langka",
+      "silhouette": "assets/kit/silhouettes/capung-3.svg",
+      "habitat": "Tepi kolam teratai",
+      "spawnWindow": [
+        16.25,
+        17.75
+      ],
+      "baseScore": 180,
+      "alertRadiusMeters": {
+        "crouch": 2.1,
+        "walk": 4.2,
+        "run": 7.5
+      },
+      "perchDurationSec": [
+        3.2,
+        6.0
+      ],
+      "note1997": "Tubuhnya ramping seperti jarum, suka berpindah cepat antar daun teratai."
+    },
+    {
+      "id": "capung_emas",
+      "name": "Capung Kuning Emas",
+      "rarity": "Cukup Langka",
+      "silhouette": "assets/kit/silhouettes/capung-4.svg",
+      "habitat": "Dekat pohon nangka & jemuran",
+      "spawnWindow": [
+        16.5,
+        17.75
+      ],
+      "baseScore": 210,
+      "alertRadiusMeters": {
+        "crouch": 2.2,
+        "walk": 4.5,
+        "run": 8.0
+      },
+      "perchDurationSec": [
+        3.0,
+        5.5
+      ],
+      "note1997": "Sayapnya berkilau saat cahaya matahari mulai condong ke barat."
+    },
+    {
+      "id": "capung_hijau_raksasa",
+      "name": "Capung Hijau Raksasa",
+      "rarity": "Langka",
+      "silhouette": "assets/kit/silhouettes/capung-5.svg",
+      "habitat": "Kebun belakang & area rimbun",
+      "spawnWindow": [
+        16.75,
+        17.85
+      ],
+      "baseScore": 300,
+      "alertRadiusMeters": {
+        "crouch": 2.5,
+        "walk": 5.2,
+        "run": 9.5
+      },
+      "perchDurationSec": [
+        2.6,
+        4.8
+      ],
+      "note1997": "Wajib mengendap pelan dengan getah segar—sekali meleset langsung melesat tinggi."
+    },
+    {
+      "id": "capung_senja",
+      "name": "Capung Senja Magrib",
+      "rarity": "Legendaris",
+      "silhouette": "assets/kit/silhouettes/capung-6.svg",
+      "habitat": "Atas kolam saat langit jingga-ungu",
+      "spawnWindow": [
+        17.33,
+        17.95
+      ],
+      "baseScore": 500,
+      "alertRadiusMeters": {
+        "crouch": 2.8,
+        "walk": 5.8,
+        "run": 10.5
+      },
+      "perchDurationSec": [
+        2.2,
+        4.0
+      ],
+      "note1997": "Hanya muncul beberapa menit sebelum azan magrib. Buruan paling dibanggakan bocah RT 04."
+    }
+  ]
+}

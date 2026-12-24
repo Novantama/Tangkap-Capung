@@ -216,11 +216,12 @@ async function runForceLowLazyCheck(browser, errors, fails) {
     { timeout: 45000 },
   );
   const lazyAudit = {
-    fetchedN8AO: requestedUrls.some((u) => /n8ao/i.test(u)),
-    fetchedPostChunk: requestedUrls.some((u) => /\/assets\/build-/i.test(u)),
+    fetchedN8AO: requestedUrls.some((u) => /postfx-n8ao|n8ao/i.test(u)),
+    fetchedPostChunk: requestedUrls.some((u) => /postfx-core|\/assets\/build-/i.test(u)),
     quality: await page.evaluate(() => window.__GAME_DEBUG__.getBounds().quality),
     dpr: await page.evaluate(() => window.devicePixelRatio),
     closeSvgCount: await page.evaluate(() => document.querySelectorAll('svg.icon-close').length),
+    hasViewfinderSvg: await page.evaluate(() => Boolean(document.querySelector('.photo-viewfinder-svg'))),
   };
   console.log('10. FORCE-LOW LAZY AUDIT:', JSON.stringify(lazyAudit));
   if (lazyAudit.fetchedN8AO || lazyAudit.fetchedPostChunk) {

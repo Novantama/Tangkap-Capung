@@ -7,6 +7,7 @@ import type {
   GodRaysEffect,
 } from 'postprocessing';
 import type { N8AOPostPass } from 'n8ao';
+import qualityPresetsJson from '../config/quality-presets.json';
 import type { GraphicsQuality } from './types';
 
 type PostProcessingModule = typeof import('postprocessing');
@@ -54,6 +55,7 @@ function createGoldenHourGradeEffect(pp: PostProcessingModule): GradeEffectHandl
 export interface QualityProfile {
   dprCap: number;
   shadowSize: number;
+  shadows: boolean;
   grassCount: number;
   usePost: boolean;
   useAO: boolean;
@@ -61,56 +63,73 @@ export interface QualityProfile {
   useGodRays: boolean;
   usePlanarWater: boolean;
   dofMaxRadius: number;
+  fogNear: number;
+  fogFar: number;
   exposure: number;
 }
 
+const BASE_GRASS_TUFTS = 3000;
+const QP = qualityPresetsJson.presets;
+
 export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   ultra: {
-    dprCap: 1.5,
-    shadowSize: 2048,
-    grassCount: 4200,
-    usePost: true,
-    useAO: true,
+    dprCap: QP.ultra.maxDpr,
+    shadowSize: QP.ultra.shadowMapSize,
+    shadows: QP.ultra.shadows,
+    grassCount: Math.round(BASE_GRASS_TUFTS * QP.ultra.grassDensityMultiplier),
+    usePost: QP.ultra.enablePostProcessing,
+    useAO: QP.ultra.enableN8AO,
     aoHalfRes: true,
     useGodRays: true,
-    usePlanarWater: true,
+    usePlanarWater: QP.ultra.planarWater,
     dofMaxRadius: 0.8,
+    fogNear: QP.ultra.fogNear,
+    fogFar: QP.ultra.fogFar,
     exposure: 1.0,
   },
   high: {
-    dprCap: 1.25,
-    shadowSize: 1024,
-    grassCount: 3000,
-    usePost: true,
-    useAO: false,
+    dprCap: QP.high.maxDpr,
+    shadowSize: QP.high.shadowMapSize,
+    shadows: QP.high.shadows,
+    grassCount: Math.round(BASE_GRASS_TUFTS * QP.high.grassDensityMultiplier),
+    usePost: QP.high.enablePostProcessing,
+    useAO: QP.high.enableN8AO,
     aoHalfRes: true,
     useGodRays: false,
-    usePlanarWater: false,
+    usePlanarWater: QP.high.planarWater,
     dofMaxRadius: 0.0,
+    fogNear: QP.high.fogNear,
+    fogFar: QP.high.fogFar,
     exposure: 1.0,
   },
   medium: {
-    dprCap: 1.0,
-    shadowSize: 1024,
-    grassCount: 2000,
-    usePost: false,
-    useAO: false,
+    dprCap: QP.medium.maxDpr,
+    shadowSize: QP.medium.shadowMapSize,
+    shadows: QP.medium.shadows,
+    grassCount: Math.round(BASE_GRASS_TUFTS * QP.medium.grassDensityMultiplier),
+    usePost: QP.medium.enablePostProcessing,
+    useAO: QP.medium.enableN8AO,
     aoHalfRes: true,
     useGodRays: false,
-    usePlanarWater: false,
+    usePlanarWater: QP.medium.planarWater,
     dofMaxRadius: 0.0,
+    fogNear: QP.medium.fogNear,
+    fogFar: QP.medium.fogFar,
     exposure: 1.0,
   },
   low: {
-    dprCap: 0.85,
-    shadowSize: 512,
-    grassCount: 1200,
-    usePost: false,
-    useAO: false,
+    dprCap: QP.low.maxDpr,
+    shadowSize: QP.low.shadowMapSize,
+    shadows: QP.low.shadows,
+    grassCount: Math.round(BASE_GRASS_TUFTS * QP.low.grassDensityMultiplier),
+    usePost: QP.low.enablePostProcessing,
+    useAO: QP.low.enableN8AO,
     aoHalfRes: true,
     useGodRays: false,
-    usePlanarWater: false,
+    usePlanarWater: QP.low.planarWater,
     dofMaxRadius: 0.0,
+    fogNear: QP.low.fogNear,
+    fogFar: QP.low.fogFar,
     exposure: 1.0,
   },
 };

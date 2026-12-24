@@ -1,19 +1,15 @@
 import './style.css';
 import { GameEngine } from './game/GameEngine';
+import { getOptionalEl, getRequiredEl, installGlobalErrorBoundary } from './game/kit/domSafe';
 import { getDiscoveredCount, loadSave, writeSave, type SaveDataV1 } from './game/SaveStore';
 import { downloadEndCard } from './game/ShareCard';
 import { SPECIES_LIST, type GraphicsQuality, type HudSnapshot } from './game/types';
-import { checkWebGLSupport } from './game/WebGLPreflight';
+import { assetUrl, checkWebGLSupport } from './game/WebGLPreflight';
 
-function getRequiredEl<T extends HTMLElement = HTMLElement>(id: string): T {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`Elemen DOM wajib #${id} tidak ditemukan.`);
-  return el as T;
-}
-
-function getOptionalEl<T extends HTMLElement = HTMLElement>(id: string): T | null {
-  return document.getElementById(id) as T | null;
-}
+document.documentElement.style.setProperty(
+  '--kit-buku-pattern',
+  `url("${assetUrl('assets/kit/buku-catatan-pattern.svg')}")`,
+);
 
 const canvas = getRequiredEl<HTMLCanvasElement>('game-canvas');
 const startScreen = getRequiredEl('start-screen');
@@ -167,13 +163,17 @@ function renderBook(): void {
     card.innerHTML = `
       <div class="species-head">
         <div style="display:flex;align-items:center;gap:8px;">
-          <span class="species-swatch" style="background:${discovered ? sp.swatchCss : '#475569'};"></span>
+          ${
+            discovered
+              ? `<span class="species-swatch" style="background:${sp.swatchCss};"></span>`
+              : `<img class="species-silhouette" src="${assetUrl(sp.silhouette)}" alt="Siluet ${sp.name}" />`
+          }
           <span class="species-name">${discovered ? sp.name : 'Siluet Misterius'}</span>
         </div>
         <span class="species-count">${discovered ? `×${count}` : sp.rarityLabel}</span>
       </div>
       <div class="species-meta">${discovered ? `${sp.rarityLabel} • +${sp.points} poin` : `Jam ideal: ${sp.timeWindowLabel}`}</div>
-      <div class="species-desc">${discovered ? `${sp.behaviorDesc}${entry?.bestQuality ? ` • Terbaik: ${entry.bestQuality}` : ''}` : sp.clueText}</div>
+      <div class="species-desc">${discovered ? `${sp.note1997 || sp.behaviorDesc}${entry?.bestQuality ? ` • Terbaik: ${entry.bestQuality}` : ''}` : sp.clueText}</div>
     `;
     elBookGrid.appendChild(card);
   }
@@ -426,20 +426,11 @@ function bootEngine(forceLowMode = false): void {
 }
 
 // ============================================================
-// 0. GLOBAL ERROR & UNHANDLED REJECTION HANDLERS
+// 0. GLOBAL ERROR BOUNDARY (from src/game/kit/domSafe.ts)
 // ============================================================
-window.addEventListener('error', (event) => {
-  console.error('[GlobalError]', event.message, event.error);
+installGlobalErrorBoundary((msg) => {
   if (!engine && !startScreen.classList.contains('hidden')) {
-    showBootError(`Terjadi kesalahan saat memuat game: ${event.message}`);
-  }
-});
-
-window.addEventListener('unhandledrejection', (event) => {
-  const reason = event.reason instanceof Error ? event.reason.message : String(event.reason);
-  console.error('[UnhandledRejection]', reason);
-  if (!engine && !startScreen.classList.contains('hidden')) {
-    showBootError(`Terjadi kesalahan tak terduga saat memuat game: ${reason}`);
+    showBootError(`Terjadi kesalahan saat memuat game: ${msg}`);
   }
 });
 

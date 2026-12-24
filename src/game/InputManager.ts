@@ -1,3 +1,4 @@
+import inputTuning from '../config/input-tuning.json';
 import type { InputState, MovementStance } from './types';
 
 function applyRadialDeadzone(x: number, y: number, deadzone: number): [number, number, number] {
@@ -18,8 +19,8 @@ export class InputManager {
   private cameraYawDelta = 0;
   private cameraPitchDelta = 0;
 
-  private sensitivity = 1.0;
-  private invertY = false;
+  private sensitivity = inputTuning.mouse.defaultSensitivity;
+  private invertY = inputTuning.mouse.invertY;
 
   // Touch joystick state
   private joyActive = false;
@@ -29,7 +30,7 @@ export class InputManager {
   private joyX = 0;
   private joyY = 0;
   private touchCrouchToggle = false;
-  private readonly joyMaxRadius = 44;
+  private readonly joyMaxRadius = inputTuning.touch.joystickMaxRadiusPx;
 
   // Touch right-zone free camera drag
   private lookActive = false;
@@ -73,7 +74,10 @@ export class InputManager {
   }
 
   public setSensitivity(sens: number): void {
-    this.sensitivity = Math.min(2.2, Math.max(0.4, sens));
+    this.sensitivity = Math.min(
+      inputTuning.mouse.maxSensitivity,
+      Math.max(inputTuning.mouse.minSensitivity, sens),
+    );
   }
 
   public setInvertY(invert: boolean): void {
@@ -232,9 +236,9 @@ export class InputManager {
         const dy = e.clientY - this.lastLookY;
         this.lastLookX = e.clientX;
         this.lastLookY = e.clientY;
-        this.cameraYawDelta -= dx * 0.0065 * this.sensitivity;
+        this.cameraYawDelta -= dx * inputTuning.touch.lookSensitivity * 1.3 * this.sensitivity;
         const ySign = this.invertY ? -1 : 1;
-        this.cameraPitchDelta += dy * 0.0035 * this.sensitivity * ySign;
+        this.cameraPitchDelta += dy * inputTuning.touch.lookSensitivity * 0.75 * this.sensitivity * ySign;
       });
 
       const endLook = (e: PointerEvent) => {
@@ -335,14 +339,22 @@ export class InputManager {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const pad of pads) {
       if (!pad) continue;
-      const [lx, ly, lMag] = applyRadialDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0, 0.15);
+      const [lx, ly, lMag] = applyRadialDeadzone(
+        pad.axes[0] ?? 0,
+        pad.axes[1] ?? 0,
+        inputTuning.gamepad.radialDeadzone,
+      );
       if (lMag > 0) {
         moveX = lx;
         moveZ = ly;
         analogMagnitude = lMag;
       }
 
-      const [rx, ry, rMag] = applyRadialDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, 0.15);
+      const [rx, ry, rMag] = applyRadialDeadzone(
+        pad.axes[2] ?? 0,
+        pad.axes[3] ?? 0,
+        inputTuning.gamepad.radialDeadzone,
+      );
       if (rMag > 0) {
         this.cameraYawDelta -= rx * 0.036 * this.sensitivity;
         const ySign = this.invertY ? -1 : 1;
@@ -406,9 +418,9 @@ export class InputManager {
     } else if (gpRun || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) {
       stance = 'run';
     } else if (analogMagnitude !== null && magnitude > 0.05) {
-      if (analogMagnitude < 0.52) {
+      if (analogMagnitude < inputTuning.touch.crouchRatioMax) {
         stance = 'crouch';
-      } else if (analogMagnitude > 0.88) {
+      } else if (analogMagnitude > inputTuning.touch.runRatioMin) {
         stance = 'run';
       } else {
         stance = 'walk';

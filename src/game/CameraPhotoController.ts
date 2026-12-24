@@ -4,7 +4,7 @@ import type { Environment } from './Environment';
 import type { Player } from './Player';
 import type { PostProcessingPipeline } from './PostProcessingPipeline';
 import { downloadAnalogPhoto } from './ShareCard';
-import { TREE_POS } from './types';
+import { SPECIES_BALANCE, TREE_POS } from './types';
 
 /**
  * Owns camera rigging, menu golden-hour orbit, chase/focus/portrait FOV interpolation,
@@ -106,7 +106,7 @@ export class CameraPhotoController {
       this.desiredLookAt.set(p.x, p.y + 0.92, p.z);
       post.setDofTarget(true, 1.9);
     } else if (focusActive) {
-      targetFov = 41;
+      targetFov = 50 + SPECIES_BALANCE.focusMechanic.fovZoomDeltaDeg;
       const faceYaw = player.getFacingAngle();
       this.desiredCamPos.set(
         p.x - Math.sin(faceYaw) * 2.85 + Math.cos(faceYaw) * 0.65,

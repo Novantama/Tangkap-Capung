@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "mouse": {
+    "defaultSensitivity": 1.0,
+    "minSensitivity": 0.3,
+    "maxSensitivity": 2.5,
+    "invertY": false
+  },
+  "gamepad": {
+    "radialDeadzone": 0.15,
+    "lookSpeedRadPerSec": 2.4,
+    "crouchStickThreshold": 0.48,
+    "runStickThreshold": 0.92,
+    "bindings": {
+      "catchHold": [
+        "RT",
+        "A"
+      ],
+      "crouch": [
+        "LT",
+        "B"
+      ],
+      "run": [
+        "LB",
+        "L3"
+      ],
+      "applySap": [
+        "X"
+      ],
+      "photoMode": [
+        "Y"
+      ],
+      "book": [
+        "Back"
+      ],
+      "pause": [
+        "Start"
+      ]
+    }
+  },
+  "touch": {
+    "joystickMaxRadiusPx": 56,
+    "crouchRatioMax": 0.5,
+    "runRatioMin": 0.9,
+    "lookSensitivity": 0.0045,
+    "haptics": {
+      "catchSuccessMs": 28,
+      "sapApplyMs": 18,
+      "missMs": 10
+    }
+  }
+}

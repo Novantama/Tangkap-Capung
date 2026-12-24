@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "defaultPreset": "high",
+  "softwareFallbackPreset": "low",
+  "presets": {
+    "low": {
+      "label": "Rendah (Mode Ringan)",
+      "maxDpr": 1.0,
+      "antialias": false,
+      "shadows": false,
+      "shadowMapSize": 512,
+      "enablePostProcessing": false,
+      "enableBloom": false,
+      "enableN8AO": false,
+      "planarWater": false,
+      "grassDensityMultiplier": 0.35,
+      "maxActiveDragonflies": 6,
+      "fogNear": 18,
+      "fogFar": 75,
+      "targetFps": 30
+    },
+    "medium": {
+      "label": "Sedang",
+      "maxDpr": 1.25,
+      "antialias": true,
+      "shadows": true,
+      "shadowMapSize": 1024,
+      "enablePostProcessing": false,
+      "enableBloom": false,
+      "enableN8AO": false,
+      "planarWater": false,
+      "grassDensityMultiplier": 0.65,
+      "maxActiveDragonflies": 9,
+      "fogNear": 22,
+      "fogFar": 95,
+      "targetFps": 60
+    },
+    "high": {
+      "label": "Tinggi",
+      "maxDpr": 1.5,
+      "antialias": true,
+      "shadows": true,
+      "shadowMapSize": 2048,
+      "enablePostProcessing": true,
+      "enableBloom": true,
+      "enableN8AO": false,
+      "planarWater": true,
+      "grassDensityMultiplier": 1.0,
+      "maxActiveDragonflies": 12,
+      "fogNear": 25,
+      "fogFar": 115,
+      "targetFps": 60
+    },
+    "ultra": {
+      "label": "Ultra (N8AO + HDR)",
+      "maxDpr": 2.0,
+      "antialias": true,
+      "shadows": true,
+      "shadowMapSize": 2048,
+      "enablePostProcessing": true,
+      "enableBloom": true,
+      "enableN8AO": true,
+      "planarWater": true,
+      "grassDensityMultiplier": 1.25,
+      "maxActiveDragonflies": 14,
+      "fogNear": 28,
+      "fogFar": 135,
+      "targetFps": 60
+    }
+  }
+}

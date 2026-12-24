@@ -4,6 +4,7 @@ import { getDiscoveredCount, loadSave, writeSave, type GameSettings, type SaveDa
 import {
   DAY_DURATION_SECONDS,
   MAX_SAP_CHARGES,
+  SPECIES_BALANCE,
   TREE_POS,
   type InputState,
   type SpeciesDefinition,
@@ -94,7 +95,8 @@ export class SessionController {
   }
 
   public getFocusProgress(): number {
-    return this.focusActive ? Math.min(1, (this.focusCycleTime % 0.95) / 0.85) : 0;
+    const cycle = SPECIES_BALANCE.focusMechanic.holdDurationSec;
+    return this.focusActive ? Math.min(1, (this.focusCycleTime % (cycle + 0.1)) / cycle) : 0;
   }
 
   public getClockAndPhase(): { clockText: string; phaseLabel: string; dayProgress: number } {
@@ -153,8 +155,9 @@ export class SessionController {
           this.focusCycleTime = 0;
         }
         this.focusCycleTime += dt;
-        const p = Math.min(1, (this.focusCycleTime % 0.95) / 0.85);
-        this.focusInSweetSpot = p >= 0.68 && p <= 0.94;
+        const fm = SPECIES_BALANCE.focusMechanic;
+        const p = Math.min(1, (this.focusCycleTime % (fm.holdDurationSec + 0.1)) / fm.holdDurationSec);
+        this.focusInSweetSpot = p >= fm.sweetSpotMin && p <= fm.sweetSpotMax;
       }
     }
 
@@ -227,10 +230,10 @@ export class SessionController {
   public handleCatchHit(caught: SpeciesDefinition, isPerfect: boolean, deps: CatchFeedbackDeps): void {
     if (isPerfect) {
       this.perfectCatches++;
-      this.hitStopTimer = 0.11;
+      this.hitStopTimer = (SPECIES_BALANCE.focusMechanic.hitstopMs / 1000) * 1.8;
       deps.audio.playPerfectChime();
     } else {
-      this.hitStopTimer = 0.06;
+      this.hitStopTimer = SPECIES_BALANCE.focusMechanic.hitstopMs / 1000;
       deps.player.consumeSap(1);
     }
 
@@ -238,8 +241,8 @@ export class SessionController {
     this.comboTimer = 9.5;
     if (this.combo > this.bestCombo) this.bestCombo = this.combo;
 
-    const perfectMult = isPerfect ? 2 : 1;
-    const pts = caught.points * Math.min(5, this.combo) * perfectMult;
+    const perfectMult = isPerfect ? SPECIES_BALANCE.focusMechanic.perfectScoreMultiplier : 1;
+    const pts = Math.round(caught.points * Math.min(5, this.combo) * perfectMult);
     this.score += pts;
     this.totalCaught++;
     this.speciesCaught[caught.id]++;

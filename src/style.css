@@ -373,6 +373,15 @@ body,
   pointer-events: none;
   background: radial-gradient(circle, rgba(0,0,0,0) 52%, rgba(16, 10, 6, 0.38) 100%);
 }
+.photo-viewfinder-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  opacity: 0.92;
+}
 .vf-bracket {
   position: absolute;
   width: 42px;
@@ -1277,9 +1286,10 @@ body.is-touch .toast-container {
   color: #fff;
 }
 
-/* Buku Tulis Bergaris Anak SD 90-an */
+/* Buku Tulis Bergaris Anak SD 90-an (menggunakan buku-catatan-pattern.svg dari kit) */
 .notebook-90s {
   background:
+    var(--kit-buku-pattern, none) repeat,
     linear-gradient(90deg, transparent 34px, rgba(220, 68, 55, 0.55) 34px, rgba(220, 68, 55, 0.55) 36px, transparent 36px),
     repeating-linear-gradient(
       to bottom,
@@ -1291,6 +1301,14 @@ body.is-touch .toast-container {
   border: 3px solid #7c4a21 !important;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55) !important;
   padding-left: 48px !important;
+}
+.species-silhouette {
+  width: 34px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
+  opacity: 0.78;
+  filter: sepia(0.35);
 }
 .notebook-90s h2 { color: #5b2e12 !important; }
 .notebook-90s .modal-sub { color: #6e4e37 !important; }
