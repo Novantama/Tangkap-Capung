@@ -5,7 +5,7 @@ import {
   POND_CENTER,
   POND_RADIUS,
   SPECIES_MAP,
-  WORLD_RADIUS,
+  TREE_POS,
   type SpeciesDefinition,
   type SpeciesId,
 } from './types';
@@ -404,28 +404,48 @@ export class DragonflyManager {
   }
 
   private pickHabitatSpot(id: SpeciesId): THREE.Vector3 {
-    if (id === 'merah' && this.env.flowerPerches.length > 0) {
-      const p = this.env.flowerPerches[Math.floor(Math.random() * this.env.flowerPerches.length)];
-      return new THREE.Vector3(p.x, p.y + 0.14, p.z);
+    if (id === 'merah') {
+      const pool = [...this.env.porchFlowerPerches, ...this.env.flowerPerches];
+      if (pool.length > 0) {
+        const p = pool[Math.floor(Math.random() * pool.length)];
+        return new THREE.Vector3(p.x, p.y + 0.16, p.z);
+      }
     }
-    if ((id === 'biru' || id === 'pelangi') && this.env.lotusPerches.length > 0) {
+    if (id === 'biru' || id === 'pelangi') {
       const a = Math.random() * Math.PI * 2;
-      const r = POND_RADIUS - 0.8 + Math.random() * 0.9;
+      const r = POND_RADIUS - 0.8 + Math.random() * 1.1;
       return new THREE.Vector3(
         POND_CENTER.x + Math.cos(a) * r,
         id === 'pelangi' ? 0.95 : 0.72,
         POND_CENTER.z + Math.sin(a) * r,
       );
     }
-    if (id === 'hijau' && this.env.reedCenters.length > 0) {
-      const rc = this.env.reedCenters[Math.floor(Math.random() * this.env.reedCenters.length)];
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * 2.4;
-      return new THREE.Vector3(rc.x + Math.cos(a) * r, 0.92, rc.y + Math.sin(a) * r);
+    if (id === 'hijau') {
+      const pool = [...this.env.bananaGroveCenters, ...this.env.reedCenters];
+      if (pool.length > 0) {
+        const rc = pool[Math.floor(Math.random() * pool.length)];
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * 1.9;
+        return new THREE.Vector3(rc.x + Math.cos(a) * r, 0.95, rc.y + Math.sin(a) * r);
+      }
     }
-    const a = Math.random() * Math.PI * 2;
-    const r = 4.2 + Math.random() * (WORLD_RADIUS - 8);
-    return new THREE.Vector3(Math.cos(a) * r, 1.05 + Math.random() * 0.4, Math.sin(a) * r);
+    if (id === 'kuning') {
+      if (Math.random() < 0.5) {
+        const cl = this.env.clotheslinePos;
+        return new THREE.Vector3(cl.x + (Math.random() - 0.5) * 3.2, 1.15, cl.z + (Math.random() - 0.5) * 3.2);
+      }
+      return new THREE.Vector3(
+        TREE_POS.x - 1.8 + (Math.random() - 0.5) * 3.6,
+        1.1 + Math.random() * 0.45,
+        TREE_POS.z + (Math.random() - 0.5) * 3.6,
+      );
+    }
+    if (id === 'ungu') {
+      return Math.random() < 0.5
+        ? new THREE.Vector3(5.0 + Math.random() * 6.5, 1.05, -8.5 + Math.random() * 7.5)
+        : new THREE.Vector3(-9.0 + Math.random() * 4.5, 1.05, -9.5 + Math.random() * 6.5);
+    }
+    return new THREE.Vector3(-4 + Math.random() * 12, 1.05, -4 + Math.random() * 10);
   }
 
   public getActiveCount(): number {
@@ -638,7 +658,13 @@ export class DragonflyManager {
         d.position.addScaledVector(d.velocity, dt);
         d.velocity.multiplyScalar(0.985);
         d.yaw = Math.atan2(d.velocity.x, d.velocity.z);
-        if (d.timer <= 0 || Math.hypot(d.position.x, d.position.z) > WORLD_RADIUS + 4) {
+        const wb = this.env.walkBounds;
+        const outOfBounds =
+          d.position.x < wb.minX - 5 ||
+          d.position.x > wb.maxX + 5 ||
+          d.position.z < wb.minZ - 5 ||
+          d.position.z > wb.maxZ + 5;
+        if (d.timer <= 0 || outOfBounds) {
           d.state = 'respawn';
           d.timer = 2.8;
         }

@@ -738,8 +738,8 @@ body,
 }
 
 .time-panel {
-  min-width: 200px;
-  flex: 0 1 250px;
+  min-width: 240px;
+  flex: 0 1 340px;
 }
 
 .time-header {
@@ -780,10 +780,13 @@ body,
   margin-top: 6px;
   font-size: 11px;
   color: #fde68a;
-  opacity: 0.92;
-  white-space: nowrap;
+  opacity: 0.94;
+  white-space: normal;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hud-actions {

@@ -155,8 +155,8 @@ export class SkyDome {
     skyMesh.frustumCulled = false;
     this.group.add(skyMesh);
 
-    // 360° 1990s Indonesian Kampung Horizon Panorama Cylinder (mountains, palms, terracotta roofs, mosque dome!)
-    const panoTex = new THREE.TextureLoader().load(assetUrl('assets/kampung-horizon-pano-nb.png'));
+    // 360° 1990s Indonesian Kampung Horizon Panorama Cylinder (open horizon + musholla + coconut palms!)
+    const panoTex = new THREE.TextureLoader().load(assetUrl('assets/kampung-horizon-pano-nb.jpg'));
     panoTex.colorSpace = THREE.SRGBColorSpace;
     panoTex.wrapS = THREE.RepeatWrapping;
     panoTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -166,10 +166,10 @@ export class SkyDome {
     this.panoUniforms = {
       uMap: { value: panoTex },
       uTint: { value: new THREE.Color(0xffe8cc) },
-      uOpacity: { value: 0.94 },
+      uOpacity: { value: 0.96 },
     };
 
-    const panoGeo = new THREE.CylinderGeometry(92, 92, 34, 64, 1, true);
+    const panoGeo = new THREE.CylinderGeometry(92, 92, 30, 64, 1, true);
     const panoMat = new THREE.ShaderMaterial({
       uniforms: this.panoUniforms,
       side: THREE.BackSide,
@@ -191,8 +191,8 @@ export class SkyDome {
         void main() {
           vec3 col = texture2D(uMap, vUv).rgb * uTint;
           // Smooth seamless top fade into procedural Rayleigh/Mie sky & clouds
-          float topFade = smoothstep(0.92, 0.50, vUv.y);
-          float bottomFade = smoothstep(0.0, 0.14, vUv.y);
+          float topFade = smoothstep(0.95, 0.54, vUv.y);
+          float bottomFade = smoothstep(0.0, 0.12, vUv.y);
           float alpha = topFade * bottomFade * uOpacity;
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(max(col, vec3(0.0)), alpha);
@@ -200,7 +200,7 @@ export class SkyDome {
       `,
     });
     const panoMesh = new THREE.Mesh(panoGeo, panoMat);
-    panoMesh.position.y = 11.2;
+    panoMesh.position.y = 6.2;
     panoMesh.renderOrder = -1;
     panoMesh.frustumCulled = false;
     this.group.add(panoMesh);

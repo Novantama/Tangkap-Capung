@@ -1,24 +1,19 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from './Environment';
+import { getPathClearance, getTerrainHeight } from './Environment';
 import { loadCutoutBotanicalTexture } from './NanoBananaTextures';
-import { POND_CENTER, POND_RADIUS, TREE_POS, WORLD_RADIUS } from './types';
+import { POND_CENTER, POND_RADIUS, TREE_POS } from './types';
 import { assetUrl } from './WebGLPreflight';
 
 const MAX_TUFTS = 4200;
 
-/**
- * Builds a single 3-plane crossed curved grass tuft geometry (angles 0°, 60°, 120°).
- * Each tuft renders our photorealistic Nano Banana grass clump texture (~18+ blades per card),
- * so 3,000 tufts visually equal 54,000+ blades in ONE draw call!
- */
-function buildCrossedTuftGeometry(width = 0.56, height = 0.46): THREE.BufferGeometry {
+function buildCrossedTuftGeometry(width = 0.62, height = 0.48): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
   const angles = [0, Math.PI / 3, (2 * Math.PI) / 3];
-  const segY = 2; // 3 rows -> gentle curved arch for golden-hour specular catch
+  const segY = 2;
 
   angles.forEach((ang, pIdx) => {
     const cosA = Math.cos(ang);
@@ -31,18 +26,13 @@ function buildCrossedTuftGeometry(width = 0.56, height = 0.46): THREE.BufferGeom
       const bend = t * t * 0.045;
       const halfW = width * 0.5;
 
-      // Left & Right vertices along rotated plane
       const lx = -halfW * cosA - bend * sinA;
       const lz = -halfW * sinA + bend * cosA;
       const rx = halfW * cosA - bend * sinA;
       const rz = halfW * sinA + bend * cosA;
 
       positions.push(lx, y, lz, rx, y, rz);
-
-      // Upward-biased normal so lighting looks soft & natural across crossed cards
-      const nx = -sinA * 0.35;
-      const nz = cosA * 0.35;
-      normals.push(nx, 0.9, nz, nx, 0.9, nz);
+      normals.push(-sinA * 0.35, 0.9, cosA * 0.35, -sinA * 0.35, 0.9, cosA * 0.35);
       uvs.push(0, t, 1, t);
     }
 
@@ -64,12 +54,12 @@ function buildCrossedTuftGeometry(width = 0.56, height = 0.46): THREE.BufferGeom
 }
 
 /**
- * Photorealistic Nano Banana Crossed-Card Meadow Grass System (1 Draw Call via InstancedMesh):
- *  - Uses `public/assets/grass-tuft-nb.png` alpha-cutout studio macro grass clump
- *  - 2D travelling wind-gust waves + delicate micro-flutter
- *  - Interactive radial bend away from the boy's footsteps
- *  - Golden-Hour Subsurface Scattering (SSS) backlighting & Root AO darkening
- *  - Leaves a subtle natural dirt footpath from spawn (0, 5.5) toward Pohon Nangka & Pier
+ * Clustered-Noise Meadow Grass System (1 Draw Call via InstancedMesh):
+ *  - Replaces uniform polka-dot scatter with lush natural clusters concentrated along:
+ *      * southern pond rim,
+ *      * path/courtyard borders (leaving swept kampung paths completely clean!),
+ *      * around the jackfruit tree & east banana grove,
+ *      * wild reed patches & garden corners.
  */
 export class GrassSystem {
   public readonly mesh: THREE.InstancedMesh;
@@ -78,20 +68,20 @@ export class GrassSystem {
     uTime: { value: number };
     uPlayerPos: { value: THREE.Vector3 };
     uSunColor: { value: THREE.Color };
-    uSunDir: { value: THREE.Vector3 };
+    uSunDir: { value: THREE.Color | THREE.Vector3 };
     uDayProgress: { value: number };
   };
 
   constructor(reedCenters: THREE.Vector2[], initialCount = 3000) {
-    const tuftGeo = buildCrossedTuftGeometry(0.62, 0.50);
+    const tuftGeo = buildCrossedTuftGeometry(0.68, 0.50);
     const grassTex = loadCutoutBotanicalTexture(assetUrl('assets/grass-tuft-nb.png'), 24, 2.2);
 
     this.uniforms = {
       uMap: { value: grassTex.map },
       uTime: { value: 0 },
-      uPlayerPos: { value: new THREE.Vector3(0, 0, 5.5) },
+      uPlayerPos: { value: new THREE.Vector3(0, 0, 2.2) },
       uSunColor: { value: new THREE.Color(0xffe1a8) },
-      uSunDir: { value: new THREE.Vector3(0.4, 0.5, -0.75).normalize() },
+      uSunDir: { value: new THREE.Vector3(-0.6, 0.45, 0.65).normalize() },
       uDayProgress: { value: 0 },
     };
 
@@ -113,7 +103,6 @@ export class GrassSystem {
           vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
           float h = clamp(uv.y, 0.0, 1.0);
 
-          // 2D travelling tropical wind-gust wave + delicate micro-flutter
           float gust = sin(baseWorld.x * 0.28 + baseWorld.z * 0.22 - uTime * 1.6)
                      + 0.45 * cos(baseWorld.x * 0.58 - uTime * 2.25);
           vGust = gust * 0.5 + 0.5;
@@ -121,7 +110,6 @@ export class GrassSystem {
           wp.x += sway;
           wp.z += sway * 0.55;
 
-          // Smooth interactive radial bend away from the boy's footsteps
           vec2 toGrass = wp.xz - uPlayerPos.xz;
           float dist = length(toGrass);
           if (dist < 1.32 && dist > 0.001) {
@@ -159,22 +147,16 @@ export class GrassSystem {
           vec3 V = normalize(cameraPosition - vWorldPos + vec3(1e-5));
           vec3 N = normalize(vNormalW + vec3(1e-5));
 
-          // Preserve real Nano Banana photo colors, modulated gently by biome tint
           vec3 baseCol = tex.rgb * vColor;
-
-          // Ground contact AO darkening at tuft base -> warm sunlit tips
           float rootAO = mix(0.46, 1.0, smoothstep(0.0, 0.38, vUv.y));
           float ndl = clamp((dot(N, L) + 0.65) / 1.65, 0.0, 1.0);
           float skyFill = mix(0.38, 0.62, vUv.y);
-
-          // Golden-Hour Subsurface Scattering (SSS) back-lit glow
           float sss = pow(max(0.0001, dot(V, -L)), 2.6) * vUv.y * 0.55;
           float gustHighlight = vGust * vUv.y * 0.1;
 
           vec3 col = baseCol * rootAO * (skyFill + uSunColor * ndl * 0.78);
           col += baseCol * uSunColor * (sss + gustHighlight) * (1.0 - uDayProgress * 0.45);
 
-          // Distance atmospheric aerial perspective matching scene Fog
           float camDist = length(cameraPosition - vWorldPos);
           float fogFactor = smoothstep(26.0, 74.0, camDist);
           vec3 fogCol = mix(vec3(0.95, 0.75, 0.51), vec3(0.26, 0.16, 0.34), uDayProgress);
@@ -200,70 +182,92 @@ export class GrassSystem {
       return (seed - 1) / 2147483646;
     };
 
-    const distToSeg = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
-      const abx = bx - ax;
-      const abz = bz - az;
-      const t = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / (abx * abx + abz * abz)));
-      return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
-    };
+    // Build organic cluster anchor points (pond rim, east banana grove, path borders, reeds)
+    interface Cluster {
+      x: number;
+      z: number;
+      radius: number;
+      isReed: boolean;
+      count: number;
+    }
+    const clusters: Cluster[] = [];
 
-    for (let i = 0; i < MAX_TUFTS; i++) {
-      let x = 0;
-      let z = 0;
-      let isReed = false;
+    // 1. Tall reed patches
+    for (const rc of reedCenters) {
+      clusters.push({ x: rc.x, z: rc.y, radius: 2.1, isReed: true, count: 160 });
+    }
 
-      if (i < MAX_TUFTS * 0.14 && reedCenters.length > 0) {
-        const rc = reedCenters[i % reedCenters.length];
+    // 2. Dense clusters around southern pond rim (skip wooden pier entrance on west edge)
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const r = POND_RADIUS + 0.6 + rand() * 1.4;
+      const cx = POND_CENTER.x + Math.cos(a) * r;
+      const cz = POND_CENTER.z + Math.sin(a) * r;
+      if (Math.abs(cz - (POND_CENTER.z - 0.6)) < 1.5 && cx < POND_CENTER.x) continue;
+      if (getPathClearance(cx, cz) > 0.35) continue;
+      clusters.push({ x: cx, z: cz, radius: 1.35 + rand() * 0.55, isReed: false, count: 28 });
+    }
+
+    // 3. Thick clumps along East garden, banana grove & around jackfruit tree
+    for (let i = 0; i < 42; i++) {
+      const cx = 6.2 + rand() * 9.5;
+      const cz = -9.5 + rand() * 18.5;
+      if (Math.hypot(cx - POND_CENTER.x, cz - POND_CENTER.z) < POND_RADIUS + 0.5) continue;
+      if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 1.8) continue;
+      if (getPathClearance(cx, cz) > 0.3) continue;
+      clusters.push({ x: cx, z: cz, radius: 1.15 + rand() * 0.85, isReed: false, count: 24 });
+    }
+
+    // 4. Natural meadow patches in corners & edging swept kampung paths (NEVER inside paths or houses!)
+    for (let i = 0; i < 95; i++) {
+      const cx = -11.0 + rand() * 26.0;
+      const cz = -10.5 + rand() * 26.0;
+      if (Math.hypot(cx - POND_CENTER.x, cz - POND_CENTER.z) < POND_RADIUS + 0.55) continue;
+      if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 1.9) continue;
+      if (getPathClearance(cx, cz) > 0.22) continue;
+      if (cx < -9.2 && cz > -13.0 && cz < 12.0) continue; // Keep front of western houses tidy
+      if (cz < -9.2 && cx > -6.0 && cx < 11.0) continue;  // Keep front of northern houses tidy
+      clusters.push({ x: cx, z: cz, radius: 0.9 + rand() * 1.1, isReed: false, count: 22 });
+    }
+
+    let placed = 0;
+    for (const cl of clusters) {
+      if (placed >= MAX_TUFTS) break;
+      for (let k = 0; k < cl.count && placed < MAX_TUFTS; k++) {
         const a = rand() * Math.PI * 2;
-        const r = Math.sqrt(rand()) * 2.9;
-        x = rc.x + Math.cos(a) * r;
-        z = rc.y + Math.sin(a) * r;
-        isReed = true;
-      } else {
-        for (let tries = 0; tries < 8; tries++) {
-          const a = rand() * Math.PI * 2;
-          const r = Math.sqrt(rand()) * (WORLD_RADIUS + 4.0);
-          x = Math.cos(a) * r;
-          z = Math.sin(a) * r;
-          const dPond = Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z);
-          const dTree = Math.hypot(x - TREE_POS.x, z - TREE_POS.z);
-          const dPathTree = distToSeg(x, z, 0, 5.5, TREE_POS.x + 1.2, TREE_POS.z + 1.5);
-          const dPathPier = distToSeg(x, z, 0, 5.5, POND_CENTER.x - POND_RADIUS - 0.8, POND_CENTER.z + 0.8);
-          const onPath = dPathTree < 0.95 || dPathPier < 0.95;
-          if (dPond > POND_RADIUS + 0.45 && dTree > 1.7 && (!onPath || rand() > 0.82)) break;
+        const r = Math.sqrt(rand()) * cl.radius;
+        const x = cl.x + Math.cos(a) * r;
+        const z = cl.z + Math.sin(a) * r;
+        if (getPathClearance(x, z) > 0.38) continue;
+        if (Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z) < POND_RADIUS + 0.35) continue;
+
+        const y = getTerrainHeight(x, z);
+        dummy.position.set(x, y - 0.05, z);
+        dummy.rotation.set((rand() - 0.5) * 0.14, rand() * Math.PI * 2, (rand() - 0.5) * 0.14);
+
+        if (cl.isReed) {
+          const rs = 1.1 + rand() * 0.45;
+          dummy.scale.set(rs, 1.85 + rand() * 0.72, rs);
+        } else {
+          // Larger tufts near cluster center, smaller tufts feathering out organically!
+          const edgeFade = 1.0 - (r / cl.radius) * 0.38;
+          const scXZ = (0.72 + rand() * 0.65) * edgeFade;
+          const scY = (0.58 + rand() * 0.78) * edgeFade;
+          dummy.scale.set(scXZ, scY, scXZ);
         }
-      }
+        dummy.updateMatrix();
+        this.mesh.setMatrixAt(placed, dummy.matrix);
 
-      const y = getTerrainHeight(x, z);
-      dummy.position.set(x, y - 0.04, z);
-      dummy.rotation.set(
-        (rand() - 0.5) * 0.14,
-        rand() * Math.PI * 2,
-        (rand() - 0.5) * 0.14,
-      );
-
-      if (isReed) {
-        const rs = 1.15 + rand() * 0.45;
-        dummy.scale.set(rs, 1.85 + rand() * 0.75, rs);
-      } else {
-        const clump = 0.78 + Math.sin(x * 0.45) * Math.cos(z * 0.42) * 0.25;
-        const scXZ = (0.75 + rand() * 0.75) * clump;
-        const scY = (0.72 + rand() * 0.78) * clump;
-        dummy.scale.set(scXZ, scY, scXZ);
+        colTmp.copy(colLush).lerp(colFresh, rand() * 0.85);
+        if (cl.isReed || rand() > 0.68) colTmp.lerp(colOlive, cl.isReed ? 0.52 : 0.36);
+        this.mesh.setColorAt(placed, colTmp);
+        placed++;
       }
-      dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, dummy.matrix);
-
-      colTmp.copy(colLush).lerp(colFresh, rand() * 0.85);
-      if (isReed || rand() > 0.68) {
-        colTmp.lerp(colOlive, isReed ? 0.52 : 0.36);
-      }
-      this.mesh.setColorAt(i, colTmp);
     }
 
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.mesh.count = Math.min(MAX_TUFTS, Math.max(600, initialCount));
+    this.mesh.count = Math.min(placed, Math.max(600, initialCount));
   }
 
   public setDensity(count: number): void {
@@ -280,7 +284,7 @@ export class GrassSystem {
     this.uniforms.uTime.value = elapsedTime;
     this.uniforms.uPlayerPos.value.copy(playerPos);
     this.uniforms.uSunColor.value.copy(sunColor);
-    this.uniforms.uSunDir.value.copy(sunPos).normalize();
+    (this.uniforms.uSunDir.value as THREE.Vector3).copy(sunPos).normalize();
     this.uniforms.uDayProgress.value = dayProgress;
   }
 }

@@ -67,13 +67,13 @@ export class CameraPhotoController {
   }
 
   public updateMenuOrbit(elapsedTime: number, camera: THREE.PerspectiveCamera): void {
-    const orbit = elapsedTime * 0.14;
+    const orbit = Math.sin(elapsedTime * 0.14) * 0.55;
     camera.position.set(
-      Math.sin(orbit) * 13.5,
-      4.1 + Math.sin(elapsedTime * 0.35) * 0.35,
-      Math.cos(orbit) * 12.0 + 1.5,
+      Math.sin(orbit) * 11.5 - 1.5,
+      4.2 + Math.sin(elapsedTime * 0.35) * 0.3,
+      10.8 + Math.cos(orbit) * 3.5,
     );
-    camera.lookAt(-0.5, 1.35, -1.0);
+    camera.lookAt(0.2, 1.5, -3.5);
   }
 
   public updatePlayingCamera(

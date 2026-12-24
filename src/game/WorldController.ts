@@ -13,7 +13,6 @@ import {
   POND_RADIUS,
   TREE_POS,
   TREE_TRUNK_RADIUS,
-  WORLD_RADIUS,
 } from './types';
 import { VfxSystem } from './VfxSystem';
 import { assetUrl } from './WebGLPreflight';
@@ -169,8 +168,9 @@ export class WorldController {
   }
 
   public updateLighting(dayProgress: number, playerPos: THREE.Vector3, scene: THREE.Scene): void {
-    const elev = THREE.MathUtils.lerp(24, 2.2, dayProgress);
-    const azimuth = THREE.MathUtils.lerp(0.45, -0.35, dayProgress);
+    // Sunset descends across the OPEN western/southwestern horizon (over rice fields & pond)
+    const elev = THREE.MathUtils.lerp(22, 2.0, dayProgress);
+    const azimuth = THREE.MathUtils.lerp(-1.05, -1.42, dayProgress);
     this.sunPos.set(Math.sin(azimuth) * 52, elev, -Math.cos(azimuth) * 52);
 
     this.sunLight.position.set(
@@ -313,13 +313,34 @@ export class WorldController {
 
   public constrainPlayer(player: Player, prevX: number, prevZ: number): void {
     const p = player.position;
-    const distWorld = Math.hypot(p.x, p.z);
-    if (distWorld > WORLD_RADIUS - 0.8) {
-      const s = (WORLD_RADIUS - 0.8) / distWorld;
-      p.x *= s;
-      p.z *= s;
+    const wb = this.env.walkBounds;
+
+    // 1. Organic rectangular kampung yard bounds (replaces 360° arena circle!)
+    p.x = THREE.MathUtils.clamp(p.x, wb.minX, wb.maxX);
+    p.z = THREE.MathUtils.clamp(p.z, wb.minZ, wb.maxZ);
+
+    // 2. Sliding AABB collision against resident houses, warung, pos ronda, alley blockers & short fences
+    const pad = 0.38;
+    for (const box of this.env.solidBoxes) {
+      if (
+        p.x > box.minX - pad &&
+        p.x < box.maxX + pad &&
+        p.z > box.minZ - pad &&
+        p.z < box.maxZ + pad
+      ) {
+        const pushLeft = p.x - (box.minX - pad);
+        const pushRight = box.maxX + pad - p.x;
+        const pushUp = p.z - (box.minZ - pad);
+        const pushDown = box.maxZ + pad - p.z;
+        const minPush = Math.min(pushLeft, pushRight, pushUp, pushDown);
+        if (minPush === pushLeft) p.x = box.minX - pad;
+        else if (minPush === pushRight) p.x = box.maxX + pad;
+        else if (minPush === pushUp) p.z = box.minZ - pad;
+        else p.z = box.maxZ + pad;
+      }
     }
 
+    // 3. Jackfruit tree trunk collision
     const dTree = Math.hypot(p.x - TREE_POS.x, p.z - TREE_POS.z);
     if (dTree < TREE_TRUNK_RADIUS + 0.3 && dTree > 0.001) {
       const push = (TREE_TRUNK_RADIUS + 0.3) / dTree;
@@ -327,6 +348,7 @@ export class WorldController {
       p.z = TREE_POS.z + (p.z - TREE_POS.z) * push;
     }
 
+    // 4. Southern lotus pond collision (except when standing on WoodenPier90s)
     const onPier = this.env.isOverPier(p.x, p.z);
     if (!onPier) {
       const dPond = Math.hypot(p.x - POND_CENTER.x, p.z - POND_CENTER.z);

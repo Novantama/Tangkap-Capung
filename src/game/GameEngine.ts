@@ -141,10 +141,7 @@ export class GameEngine {
     );
 
     this.player = new Player();
-    this.player.position.y = this.world.env.getWalkableHeight(
-      this.player.position.x,
-      this.player.position.z,
-    );
+    this.player.position.set(0, this.world.env.getWalkableHeight(0, 2.2), 2.2);
     this.scene.add(this.player.group);
 
     this.post = new PostProcessingPipeline(
@@ -357,7 +354,7 @@ export class GameEngine {
   private resetRoundState(): void {
     this.session.resetRound();
     this.cameraCtrl.reset();
-    this.player.position.set(0, this.world.env.getWalkableHeight(0, 5.5), 5.5);
+    this.player.position.set(0, this.world.env.getWalkableHeight(0, 2.2), 2.2);
     this.player.sapCharges = MAX_SAP_CHARGES;
     this.player.setFocusMode(false);
     this.world.resetRound();
