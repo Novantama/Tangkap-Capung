@@ -93,10 +93,12 @@ export class CameraPhotoController {
     }
 
     const p = player.position;
-    let targetFov = 50;
+    // Widen vertical FOV slightly on narrow portrait phones so the kampung & trees breathe!
+    const portraitFactor = camera.aspect < 0.78 ? THREE.MathUtils.clamp((0.78 - camera.aspect) / 0.34, 0, 1) : 0;
+    let targetFov = 50 + portraitFactor * 11;
 
     if (this.portraitCam) {
-      targetFov = 38;
+      targetFov = 38 + portraitFactor * 6;
       const faceYaw = player.getFacingAngle();
       this.desiredCamPos.set(
         p.x + Math.sin(faceYaw) * 1.9,
@@ -106,7 +108,7 @@ export class CameraPhotoController {
       this.desiredLookAt.set(p.x, p.y + 0.92, p.z);
       post.setDofTarget(true, 1.9);
     } else if (focusActive) {
-      targetFov = 50 + SPECIES_BALANCE.focusMechanic.fovZoomDeltaDeg;
+      targetFov = 50 + portraitFactor * 8 + SPECIES_BALANCE.focusMechanic.fovZoomDeltaDeg;
       const faceYaw = player.getFacingAngle();
       this.desiredCamPos.set(
         p.x - Math.sin(faceYaw) * 2.85 + Math.cos(faceYaw) * 0.65,
@@ -116,7 +118,7 @@ export class CameraPhotoController {
       this.desiredLookAt.set(p.x + Math.sin(faceYaw) * 1.4, p.y + 1.0, p.z + Math.cos(faceYaw) * 1.4);
       post.setDofTarget(true, 3.2);
     } else if (player.isDipping() && nearTree) {
-      targetFov = 44;
+      targetFov = 44 + portraitFactor * 8;
       const angle = Math.atan2(p.x - TREE_POS.x, p.z - TREE_POS.z);
       this.desiredCamPos.set(
         p.x + Math.sin(angle + 0.5) * 3.0,
@@ -127,11 +129,11 @@ export class CameraPhotoController {
       post.setDofTarget(true, 3.0);
     } else {
       const crouchOffset = player.stance === 'crouch' ? -0.55 : 0;
-      const dist = player.stance === 'crouch' ? 4.4 : 5.4;
+      const dist = (player.stance === 'crouch' ? 4.4 : 5.4) + portraitFactor * 0.9;
       const pitchOffset = Math.sin(this.cameraPitch) * 1.8;
       this.desiredCamPos.set(
         p.x + Math.sin(this.cameraYaw) * dist,
-        p.y + 2.35 + crouchOffset + pitchOffset,
+        p.y + 2.35 + portraitFactor * 0.25 + crouchOffset + pitchOffset,
         p.z + Math.cos(this.cameraYaw) * dist,
       );
       this.desiredLookAt.set(p.x, p.y + 1.0, p.z);

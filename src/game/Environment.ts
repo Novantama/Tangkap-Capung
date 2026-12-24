@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LoadedAssetBundle } from './AssetLoader';
 import { KampungBuildings, type SolidBox } from './KampungBuildings';
 import { loadCutoutBotanicalTexture, loadHyperPBRTexture } from './NanoBananaTextures';
+import { buildTropicalTrees3D, type TropicalTreesHandle } from './TropicalTrees3D';
 import { WaterSystem } from './WaterSystem';
 import { assetUrl } from './WebGLPreflight';
 import {
@@ -192,6 +193,7 @@ export class Environment {
   private readonly foliageRoot = new THREE.Group();
   private readonly jarInteriorGroup = new THREE.Group();
   private readonly hangingKites: THREE.Object3D[] = [];
+  private readonly tropicalTrees: TropicalTreesHandle;
   private jarCount = 0;
 
   private readonly jarBenchPos = { x: -3.2, z: 3.4 };
@@ -247,7 +249,8 @@ export class Environment {
 
     this.seedInitialPerches();
     this.buildSegmentedGardenFence();
-    this.buildBananaGroves();
+    this.tropicalTrees = buildTropicalTrees3D(getTerrainHeight);
+    this.foliageRoot.add(this.tropicalTrees.group);
     this.buildUtilityWires();
   }
 
@@ -446,78 +449,6 @@ export class Environment {
     }
   }
 
-  /**
-   * Crossed-plane transparent `banana-clump-nb.png` grove (1 draw call InstancedMesh!)
-   * forming a natural East garden boundary with taro/banana clumps.
-   */
-  private buildBananaGroves(): void {
-    const clumpTex = new THREE.TextureLoader().load(assetUrl('assets/banana-clump-nb.png'));
-    clumpTex.colorSpace = THREE.SRGBColorSpace;
-    clumpTex.anisotropy = 8;
-
-    const w = 3.6;
-    const h = 3.8;
-    const positions: number[] = [];
-    const normals: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
-
-    [0, Math.PI / 2].forEach((ang, pIdx) => {
-      const cosA = Math.cos(ang);
-      const sinA = Math.sin(ang);
-      const hw = w * 0.5;
-      const base = pIdx * 4;
-      positions.push(
-        -hw * cosA, 0, -hw * sinA,
-        hw * cosA, 0, hw * sinA,
-        -hw * cosA, h, -hw * sinA,
-        hw * cosA, h, hw * sinA,
-      );
-      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
-      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-    });
-
-    const clumpGeo = new THREE.BufferGeometry();
-    clumpGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    clumpGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    clumpGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    clumpGeo.setIndex(indices);
-
-    const clumpMat = new THREE.MeshStandardMaterial({
-      map: clumpTex,
-      alphaTest: 0.45,
-      transparent: false,
-      side: THREE.DoubleSide,
-      roughness: 0.72,
-      metalness: 0.0,
-      envMapIntensity: 0.5,
-    });
-
-    const trees: [number, number, number][] = [
-      [13.0, -6.2, 1.05], [14.2, -4.4, 0.94], [12.4, -4.8, 0.86],
-      [13.6, -1.2, 1.10], [14.5, 0.6, 0.96], [12.9, 1.1, 0.84],
-      [13.2, 4.4, 1.04], [12.1, 5.4, 0.88], [10.8, 9.8, 0.98],
-      [12.2, -9.0, 1.12], [11.0, -10.2, 0.92], [-10.2, -14.4, 0.96],
-    ];
-
-    const inst = new THREE.InstancedMesh(clumpGeo, clumpMat, trees.length);
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-
-    const dummy = new THREE.Object3D();
-    trees.forEach(([x, z, sc], i) => {
-      const gy = getTerrainHeight(x, z);
-      dummy.position.set(x, gy - 0.12, z);
-      dummy.rotation.set(0, i * 0.95, (i % 2 === 0 ? 1 : -1) * 0.03);
-      dummy.scale.setScalar(sc);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    this.foliageRoot.add(inst);
-  }
-
   private buildUtilityWires(): void {
     const wireMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
     const poles = [
@@ -604,13 +535,15 @@ export class Environment {
       this.debugRefs.pohon_nangka = nangka;
     }
 
-    // 2. Background trees behind northern/eastern kampung (leave South/Southwest sunset open!)
+    // 2. Background 3D shade trees behind northern/eastern/western kampung (leave South/Southwest sunset open!)
     const rimTrees: [number, number, number, number, boolean][] = [
       [-18.5, -16.5, 1.75, 1.2, true],
       [19.5, -15.0, 2.0, 2.4, false],
       [21.0, 4.5, 1.85, 0.8, true],
       [-1.5, -26.5, 2.1, 2.1, true],
       [14.0, -24.5, 1.9, 4.3, false],
+      [-19.5, 7.5, 1.75, 3.1, false],
+      [18.5, 12.5, 1.7, 1.9, true],
     ];
     for (const [tx, tz, sc, rot, use02] of rimTrees) {
       const src = use02 ? bundle.island_tree_02?.scene : bundle.island_tree_01?.scene;
@@ -753,13 +686,68 @@ export class Environment {
       this.heroPropsRoot.add(placeExactModel(bundle.wooden_lantern_01.scene, lx, getTerrainHeight(lx, lz), lz, 0.4, 1.0, true, true, true));
     }
 
-    // 6. Nano Banana tropical bush hedges, coconut palms & kampung flowers (1 draw call each!)
-    this.buildNanoBananaBushes();
-    this.buildCoconutPalms();
-    this.buildKampungFlowers();
+    // 6. Volumetric 3D bushes, ferns, and 3D kampung flowers (zero flat 2D X-billboard trees!)
+    this.buildNanoBananaBushes(bundle);
+    this.buildKampungFlowers(bundle);
   }
 
-  private buildNanoBananaBushes(): void {
+  private buildNanoBananaBushes(bundle: LoadedAssetBundle): void {
+    const extraSpots: { x: number; z: number; scale: number }[] = [
+      // Dense natural hedge bordering East garden & bamboo segments
+      { x: 13.8, z: -7.6, scale: 1.25 },
+      { x: 14.0, z: -2.2, scale: 1.3 },
+      { x: 14.0, z: 2.8, scale: 1.22 },
+      { x: 13.2, z: 6.4, scale: 1.18 },
+      { x: 10.6, z: 11.4, scale: 1.2 },
+      // Soft corner accents near pond & house edges
+      { x: -2.6, z: 11.4, scale: 1.05 },
+      { x: 3.4, z: -9.8, scale: 1.12 },
+      { x: -10.5, z: -12.6, scale: 1.15 },
+    ];
+
+    const allCenters = [...this.bushes.map((b) => ({ x: b.x, z: b.z, scale: 1.05 })), ...extraSpots];
+
+    // Prefer genuine 3D shrub & fern GLBs when loaded!
+    if (bundle.shrub_single) {
+      allCenters.forEach((c, i) => {
+        const gy = getTerrainHeight(c.x, c.z);
+        this.foliageRoot.add(
+          placeExactModel(
+            bundle.shrub_single!.scene,
+            c.x,
+            gy,
+            c.z,
+            i * 1.37,
+            c.scale * 1.15,
+            true,
+            true,
+            true,
+            0.06,
+          ),
+        );
+        if (bundle.fern_single && i % 2 === 0) {
+          const fx = c.x + Math.cos(i * 2.1) * 0.72;
+          const fz = c.z + Math.sin(i * 2.1) * 0.72;
+          this.foliageRoot.add(
+            placeExactModel(
+              bundle.fern_single.scene,
+              fx,
+              getTerrainHeight(fx, fz),
+              fz,
+              i * 0.9,
+              0.92 + (i % 3) * 0.14,
+              true,
+              false,
+              true,
+              0.04,
+            ),
+          );
+        }
+      });
+      return;
+    }
+
+    // Fallback: curved hemispherical multi-card bush clusters
     const bushTex = loadCutoutBotanicalTexture(assetUrl('assets/tropical-bush-nb.png'), 24, 2.4);
     const cardGeo = new THREE.PlaneGeometry(1.18, 1.08, 2, 2);
     cardGeo.translate(0, 0.54, 0);
@@ -783,20 +771,6 @@ export class Environment {
       envMapIntensity: 0.55,
     });
 
-    const extraSpots: { x: number; z: number; scale: number }[] = [
-      // Dense natural hedge bordering East garden & bamboo segments
-      { x: 13.8, z: -7.6, scale: 1.25 },
-      { x: 14.0, z: -2.2, scale: 1.3 },
-      { x: 14.0, z: 2.8, scale: 1.22 },
-      { x: 13.2, z: 6.4, scale: 1.18 },
-      { x: 10.6, z: 11.4, scale: 1.2 },
-      // Soft corner accents near pond & house edges
-      { x: -2.6, z: 11.4, scale: 1.05 },
-      { x: 3.4, z: -9.8, scale: 1.12 },
-      { x: -10.5, z: -12.6, scale: 1.15 },
-    ];
-
-    const allCenters = [...this.bushes.map((b) => ({ x: b.x, z: b.z, scale: 1.05 })), ...extraSpots];
     const cardsPerBush = 12;
     const inst = new THREE.InstancedMesh(cardGeo, bushMat, allCenters.length * cardsPerBush);
     inst.castShadow = true;
@@ -842,66 +816,35 @@ export class Environment {
     this.foliageRoot.add(inst);
   }
 
-  private buildCoconutPalms(): void {
-    const palmTex = loadCutoutBotanicalTexture(assetUrl('assets/coconut-palm-nb.png'), 22, 1.8);
-    const planeW = 6.8;
-    const planeH = 11.4;
-    const positions: number[] = [];
-    const normals: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
+  private buildKampungFlowers(bundle: LoadedAssetBundle): void {
+    // Use real 3D flower GLB clusters when loaded!
+    if (bundle.flower_single) {
+      this.flowerPerches.forEach((p, pi) => {
+        for (let k = 0; k < 2; k++) {
+          const a = (k / 2) * Math.PI * 2 + pi * 0.7;
+          const r = k === 0 ? 0 : 0.34;
+          const fx = p.x + Math.cos(a) * r;
+          const fz = p.z + Math.sin(a) * r;
+          const sc = k === 0 ? 1.15 : 0.9;
+          this.foliageRoot.add(
+            placeExactModel(
+              bundle.flower_single!.scene,
+              fx,
+              getTerrainHeight(fx, fz),
+              fz,
+              a,
+              sc,
+              true,
+              false,
+              true,
+              0.03,
+            ),
+          );
+        }
+      });
+      return;
+    }
 
-    [0, Math.PI / 2].forEach((ang, pIdx) => {
-      const cosA = Math.cos(ang);
-      const sinA = Math.sin(ang);
-      const hw = planeW * 0.5;
-      const base = pIdx * 4;
-      positions.push(-hw * cosA, 0, -hw * sinA, hw * cosA, 0, hw * sinA, -hw * cosA, planeH, -hw * sinA, hw * cosA, planeH, hw * sinA);
-      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
-      uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
-      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-    });
-
-    const palmGeo = new THREE.BufferGeometry();
-    palmGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    palmGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    palmGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    palmGeo.setIndex(indices);
-
-    const palmMat = new THREE.MeshStandardMaterial({
-      map: palmTex.map,
-      alphaTest: 0.34,
-      transparent: false,
-      side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0.0,
-      envMapIntensity: 0.45,
-    });
-
-    // Placed behind North/West houses, Musholla & East garden — leaving South-Southwest sky OPEN!
-    const spots: [number, number, number][] = [
-      [-18.0, -18.0, 1.08], [-11.5, -22.5, 1.15], [-2.5, -21.0, 1.05],
-      [6.5, -22.0, 1.18], [16.0, -18.5, 1.1], [19.5, -9.0, 1.04],
-      [20.5, 0.5, 1.12], [18.5, 9.5, 1.0], [-20.5, -8.0, 1.14],
-      [-21.5, 2.5, 1.06], [-26.5, -14.5, 1.2], [-25.0, -23.5, 1.16],
-      [14.5, -28.0, 1.22], [-6.5, -29.5, 1.18],
-    ];
-    const inst = new THREE.InstancedMesh(palmGeo, palmMat, spots.length);
-    inst.receiveShadow = true;
-
-    const dummy = new THREE.Object3D();
-    spots.forEach(([x, z, sc], i) => {
-      dummy.position.set(x, getTerrainHeight(x, z) - 0.35, z);
-      dummy.rotation.set(0, i * 0.85, (i % 2 === 0 ? 1 : -1) * 0.04);
-      dummy.scale.setScalar(sc);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    this.heroPropsRoot.add(inst);
-  }
-
-  private buildKampungFlowers(): void {
     const flowerTex = loadCutoutBotanicalTexture(assetUrl('assets/kampung-flowers-nb.png'), 24, 2.0);
     const w = 0.76;
     const h = 0.68;
@@ -995,6 +938,7 @@ export class Environment {
   ): void {
     this.water.updateUniforms(elapsedTime, skyColor, sunColor, sunPos);
     this.kampungBuildings.update(elapsedTime, dayProgress, windActive);
+    this.tropicalTrees.updateWind(elapsedTime, windActive);
 
     const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3.0);
     (this.sapRingMesh.material as THREE.MeshBasicMaterial).opacity = 0.26 + pulse * 0.34;

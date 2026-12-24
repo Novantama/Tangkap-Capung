@@ -30,7 +30,7 @@ export class InputManager {
   private joyX = 0;
   private joyY = 0;
   private touchCrouchToggle = false;
-  private readonly joyMaxRadius = inputTuning.touch.joystickMaxRadiusPx;
+  private readonly joyMaxRadius = Math.min(34, inputTuning.touch.joystickMaxRadiusPx);
 
   // Touch right-zone free camera drag
   private lookActive = false;
@@ -179,6 +179,7 @@ export class InputManager {
     if (this.joyBase) {
       const base = this.joyBase;
       base.addEventListener('pointerdown', (e) => {
+        if ((e.target as HTMLElement | null)?.closest('#touch-crouch-toggle')) return;
         document.body.classList.add('is-touch');
         this.onDeviceChange?.('touch');
         this.joyActive = true;
@@ -278,6 +279,7 @@ export class InputManager {
 
     btnCrouch?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       this.touchCrouchToggle = !this.touchCrouchToggle;
       btnCrouch.classList.toggle('is-active', this.touchCrouchToggle);
     });

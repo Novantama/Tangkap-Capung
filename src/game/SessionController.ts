@@ -120,7 +120,9 @@ export class SessionController {
       case 0:
         return `Misi 1/5: Isi Toples di lincak (${Math.min(2, this.totalCaught)}/2 capung)`;
       case 1:
-        return 'Misi 2/5: Tahan Spasi/Klik → lepas di cincin emas (Sempurna!)';
+        return document.body.classList.contains('is-touch')
+          ? 'Misi 2/5: Tahan Tempel → lepas di cincin emas!'
+          : 'Misi 2/5: Tahan Spasi/Klik → lepas di cincin emas (Sempurna!)';
       case 2:
         return 'Misi 3/5: Naik ke Jembatan Empang & tangkap Capung Biru!';
       case 3:
@@ -172,7 +174,12 @@ export class SessionController {
         this.pendingPerfectCatch = false;
         this.holdDuration = 0;
         if (player.sapCharges <= 0 && !nearTree) {
-          onToast('Getah habis! Oles lagi di Pohon Nangka [E]', 'warn');
+          onToast(
+            document.body.classList.contains('is-touch')
+              ? 'Getah habis! Dekati Pohon Nangka lalu tap Oles'
+              : 'Getah habis! Oles lagi di Pohon Nangka [E]',
+            'warn',
+          );
         } else if (player.triggerSwing()) {
           audio.playSwing();
         }

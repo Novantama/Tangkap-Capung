@@ -541,11 +541,14 @@ export class GameEngine {
   private buildSnapshot(): HudSnapshot {
     const { clockText, phaseLabel, dayProgress } = this.session.getClockAndPhase();
     const nearTree = this.world.env.isNearTree(this.player.position.x, this.player.position.z);
+    const isTouch = document.body.classList.contains('is-touch');
     let promptText: string | null = null;
     if (nearTree) {
-      promptText = '[E] Oles Getah di Pohon Nangka';
+      promptText = isTouch ? '🍯 Tap Oles untuk ambil Getah' : '[E] Oles Getah di Pohon Nangka';
     } else if (this.player.sapCharges === 0) {
-      promptText = 'Getah habis! [E] Oles Getah di Pohon Nangka';
+      promptText = isTouch
+        ? '🍯 Getah habis! Oles di Pohon Nangka'
+        : 'Getah habis! [E] Oles Getah di Pohon Nangka';
     } else if (this.session.focusActive) {
       promptText = this.session.focusInSweetSpot
         ? '✨ LEPAS SEKARANG! (Tangkapan Sempurna 2x!)'

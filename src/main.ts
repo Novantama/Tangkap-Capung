@@ -187,10 +187,15 @@ function scheduleHintFade(): void {
   const showHints = getActiveSave().settings.showHints;
   elHintBar.classList.toggle('hidden', !showHints);
   elHintBar.classList.remove('faded');
+  const joyLabel = document.querySelector('.joystick-label');
+  joyLabel?.classList.remove('faded');
   if (showHints) {
     hintFadeTimer = window.setTimeout(() => {
       elHintBar.classList.add('faded');
-    }, 15000);
+      joyLabel?.classList.add('faded');
+    }, 10000);
+  } else {
+    joyLabel?.classList.add('faded');
   }
 }
 
@@ -483,7 +488,12 @@ btnStart.addEventListener('click', () => {
   } catch (err) {
     console.warn('[Main] engine.start warning:', err);
   }
-  showToast('Mengendaplah pelan [C/Ctrl] untuk mendekati capung!');
+  const isTouch = document.body.classList.contains('is-touch');
+  showToast(
+    isTouch
+      ? 'Dorong pelan joystick untuk mengendap mendekati capung!'
+      : 'Mengendaplah pelan [C/Ctrl] untuk mendekati capung!',
+  );
 });
 
 getOptionalEl('start-btn-book')?.addEventListener('click', () => toggleBook(true));
