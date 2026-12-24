@@ -38,10 +38,11 @@ export class WaterSystem {
     uRipples: { value: THREE.Vector4[] };
   };
 
-  private planarEnabled = true;
+  private planarEnabled = false;
+  private frameCounter = 0;
 
   constructor() {
-    this.reflectRT = new THREE.WebGLRenderTarget(512, 512, {
+    this.reflectRT = new THREE.WebGLRenderTarget(256, 256, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       type: THREE.HalfFloatType,
@@ -141,14 +142,16 @@ export class WaterSystem {
           vec3 transmittance = exp(-vec3(1.8, 0.95, 1.25) * depth * 1.8);
           vec3 waterBody = mix(deepCol, shallowCol, transmittance.g);
 
-          // Planar Mirror Reflection (sampled when enabled on Ultra/High)
-          vec3 reflCol = uSkyColor * 0.68;
+          // Planar Mirror Reflection on Ultra, or lush zero-cost tropical canopy Fresnel sky on High/Medium/Low
+          vec3 reflDir = reflect(-V, N);
+          vec3 canopyTint = mix(vec3(0.09, 0.19, 0.11), uSkyColor * 0.78, smoothstep(0.0, 0.48, max(reflDir.y, 0.0)));
+          vec3 reflCol = canopyTint;
           if (uHasReflection > 0.5 && vReflUv.w > 0.001) {
             vec2 projUv = vReflUv.xy / vReflUv.w;
             projUv += N.xz * (0.042 + 0.022 * depth);
             projUv = clamp(projUv, vec2(0.002), vec2(0.998));
             vec3 sampled = texture2D(uReflectMap, projUv).rgb;
-            reflCol = mix(uSkyColor * 0.62, max(sampled, vec3(0.0)), 0.88);
+            reflCol = mix(canopyTint, max(sampled, vec3(0.0)), 0.88);
           }
 
           // GGX-like sharp sun specular glint (HDR > 1.4 feeds selective mipmap bloom!)
@@ -208,6 +211,8 @@ export class WaterSystem {
     mainCam: THREE.PerspectiveCamera,
   ): void {
     if (!this.planarEnabled) return;
+    this.frameCounter++;
+    if (this.frameCounter % 2 !== 0) return;
 
     this.reflectCam.copy(mainCam);
     this.reflectCam.position.y = 2.0 * this.waterY - mainCam.position.y;

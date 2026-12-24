@@ -11,7 +11,7 @@
     "shrub_single": "./models/shrub_single.glb",
     "fern_single": "./models/fern_single.glb",
     "flower_single": "./models/flower_single.glb",
-    "tree_stump_01": "./assets/ph/models/tree_stump_01/tree_stump_01_1k.gltf",
+    "tree_stump_01": "./models/stump_single.glb",
     "wooden_bucket_01": "./assets/ph/models/wooden_bucket_01/wooden_bucket_01_1k.gltf",
     "wooden_lantern_01": "./assets/ph/models/wooden_lantern_01/wooden_lantern_01_1k.gltf"
   }

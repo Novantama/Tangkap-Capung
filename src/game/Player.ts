@@ -73,14 +73,27 @@ export class Player {
           mesh.visible = false;
           return;
         }
-        mesh.castShadow = true;
+        const isFaceDecal =
+          lower.includes('eye') || lower.includes('brow') || lower === 'h_geo';
+        mesh.castShadow = !isFaceDecal;
         mesh.receiveShadow = true;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const mat of mats) {
           if (mat instanceof THREE.MeshStandardMaterial) {
-            mat.envMapIntensity = 1.05;
-            if (mat.name.toLowerCase().includes('eye')) {
-              mat.roughness = 0.08;
+            const mLower = mat.name.toLowerCase();
+            if (mLower.includes('eye') || mLower.includes('brow') || mLower.includes('mouth')) {
+              mat.transparent = true;
+              mat.depthWrite = false;
+              mat.alphaTest = 0.04;
+              mat.side = THREE.DoubleSide;
+              mat.polygonOffset = true;
+              mat.polygonOffsetFactor = -2;
+              mat.polygonOffsetUnits = -2;
+              mat.roughness = mLower.includes('eye') ? 0.15 : 0.72;
+              mat.envMapIntensity = 0.45;
+              mat.needsUpdate = true;
+            } else {
+              mat.envMapIntensity = 0.75;
             }
           }
         }

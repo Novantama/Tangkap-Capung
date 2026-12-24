@@ -120,6 +120,7 @@ export class GameEngine {
   private currentFps = 60;
   private lastSceneCalls = 0;
   private lastSceneTris = 0;
+  private statsAccum = 1.0;
   private hudEmitAccum = 0;
 
   private readonly colSkyAfternoon = new THREE.Color(0x88c9e8);
@@ -156,7 +157,7 @@ export class GameEngine {
 
     this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 190);
 
-    this.sunLight = new THREE.DirectionalLight(0xffe1a8, 2.75);
+    this.sunLight = new THREE.DirectionalLight(0xffe1a8, 2.05);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(profile.shadowSize, profile.shadowSize);
     this.sunLight.shadow.camera.near = 2;
@@ -806,8 +807,8 @@ export class GameEngine {
       const t = dayProgress / 0.55;
       this.curSky.copy(this.colSkyAfternoon).lerp(this.colSkySunset, t);
       this.curSun.copy(this.colSunAfternoon).lerp(this.colSunSunset, t);
-      this.sunLight.intensity = THREE.MathUtils.lerp(2.75, 2.35, t);
-      this.hemiLight.intensity = THREE.MathUtils.lerp(1.05, 0.78, t);
+      this.sunLight.intensity = THREE.MathUtils.lerp(2.05, 1.75, t);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.72, t);
       if (t > 0.6 && this.hdriPhase !== 1 && this.hdriTextures.sunset) {
         this.scene.environment = this.hdriTextures.sunset;
         this.hdriPhase = 1;
@@ -816,8 +817,8 @@ export class GameEngine {
       const t = (dayProgress - 0.55) / 0.45;
       this.curSky.copy(this.colSkySunset).lerp(this.colSkyMagrib, t);
       this.curSun.copy(this.colSunSunset).lerp(this.colSunMagrib, t);
-      this.sunLight.intensity = THREE.MathUtils.lerp(2.35, 0.85, t);
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.78, 0.45, t);
+      this.sunLight.intensity = THREE.MathUtils.lerp(1.75, 0.75, t);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.72, 0.42, t);
       if (t > 0.45 && this.hdriPhase !== 2 && this.hdriTextures.magrib) {
         this.scene.environment = this.hdriTextures.magrib;
         this.hdriPhase = 2;
@@ -827,26 +828,30 @@ export class GameEngine {
     this.sunLight.color.copy(this.curSun);
     this.fog.color.copy(this.curSky).lerp(this.curSun, 0.35);
     this.hemiLight.color.copy(this.curSky).lerp(new THREE.Color(0xfff1d6), 0.35);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.95, 0.55, dayProgress);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.75, 0.45, dayProgress);
   }
 
   private renderFrame(dt: number): void {
     this.env.water.renderReflection(this.renderer, this.scene, this.camera);
     this.post.render(dt);
-    // Count real scene meshes & instanced triangles (pmndrs/postprocessing resets info on final quad pass)
-    let calls = 0;
-    let tris = 0;
-    this.scene.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh && obj.visible) {
-        calls++;
-        const mesh = obj as THREE.Mesh;
-        const idxCount = mesh.geometry.index ? mesh.geometry.index.count : (mesh.geometry.attributes.position?.count ?? 0);
-        const mult = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).count : 1;
-        tris += Math.round((idxCount / 3) * mult);
-      }
-    });
-    this.lastSceneCalls = calls;
-    this.lastSceneTris = tris;
+    // Lazily recount scene meshes/triangles at most once per second (no per-frame traversal!)
+    this.statsAccum += dt;
+    if (this.statsAccum >= 1.0) {
+      this.statsAccum = 0;
+      let calls = 0;
+      let tris = 0;
+      this.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh && obj.visible) {
+          calls++;
+          const mesh = obj as THREE.Mesh;
+          const idxCount = mesh.geometry.index ? mesh.geometry.index.count : (mesh.geometry.attributes.position?.count ?? 0);
+          const mult = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).count : 1;
+          tris += Math.round((idxCount / 3) * mult);
+        }
+      });
+      this.lastSceneCalls = calls;
+      this.lastSceneTris = tris;
+    }
   }
 
   private buildSnapshot(): HudSnapshot {

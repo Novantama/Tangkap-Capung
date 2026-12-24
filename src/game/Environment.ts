@@ -208,7 +208,7 @@ export class Environment {
 
   private buildSculptedSplatTerrain(): void {
     const size = (WORLD_RADIUS + 26) * 2;
-    const terrainGeo = new THREE.PlaneGeometry(size, size, 192, 192);
+    const terrainGeo = new THREE.PlaneGeometry(size, size, 112, 112);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const pos = terrainGeo.attributes.position;
@@ -261,9 +261,10 @@ export class Environment {
     const groundMat = new THREE.MeshStandardMaterial({
       map: grassDiff,
       normalMap: grassNor,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      roughness: 0.90,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.95,
       metalness: 0.0,
+      envMapIntensity: 0.22,
     });
 
     groundMat.onBeforeCompile = (shader) => {
@@ -297,19 +298,20 @@ export class Environment {
                vec3 biome = mix(grassCol, soilCol, clamp(vSplat.x, 0.0, 1.0));
                biome = mix(biome, mudCol, clamp(vSplat.y, 0.0, 1.0));
 
-               float wetness = 1.0 - smoothstep(-0.08, 0.22, vTerrainWorld.y);
-               biome *= mix(1.0, 0.56, wetness * 0.85);
+               // Damp darkening ONLY on muddy pond rim (never across dry meadow!)
+               float shoreWet = smoothstep(0.68, 0.98, vSplat.y);
+               biome *= mix(1.0, 0.68, shoreWet);
                diffuseColor *= vec4(biome, 1.0);
              #endif`,
           )
           .replace(
             '#include <roughnessmap_fragment>',
             `#include <roughnessmap_fragment>
-             float shoreWet = 1.0 - smoothstep(-0.08, 0.22, vTerrainWorld.y);
-             roughnessFactor = mix(roughnessFactor, 0.14, shoreWet * 0.92);`,
+             float shoreWetR = smoothstep(0.68, 0.98, vSplat.y);
+             roughnessFactor = mix(0.95, 0.52, shoreWetR);`,
           );
     };
-    groundMat.customProgramCacheKey = () => 'kampung-3biome-splat-v2';
+    groundMat.customProgramCacheKey = () => 'kampung-3biome-splat-v3-matte';
 
     const ground = new THREE.Mesh(terrainGeo, groundMat);
     ground.receiveShadow = true;
@@ -453,7 +455,7 @@ export class Environment {
       const src = use02 ? bundle.island_tree_02?.scene : bundle.island_tree_01?.scene;
       if (!src) continue;
       this.heroPropsRoot.add(
-        placeExactModel(src, tx, getTerrainHeight(tx, tz), tz, rot, sc, true, true, true, 0.25),
+        placeExactModel(src, tx, getTerrainHeight(tx, tz), tz, rot, sc, true, false, true, 0.25),
       );
     }
 
@@ -621,7 +623,7 @@ export class Environment {
           [-27.5, 10.5, 1.48],
         ];
         for (const [hx, hz, hrot] of houseSpots) {
-          const hObj = placeExactModel(jogloSrc, hx, getTerrainHeight(hx, hz), hz, hrot, 1.0, true, true, true, 1.45);
+          const hObj = placeExactModel(jogloSrc, hx, getTerrainHeight(hx, hz), hz, hrot, 1.0, true, false, true, 1.45);
           hObj.traverse((o) => {
             if ((o as THREE.Mesh).isMesh) {
               const mats = Array.isArray((o as THREE.Mesh).material)
@@ -650,7 +652,7 @@ export class Environment {
         const src = i % 2 === 0 && bundle.rock_01 ? bundle.rock_01.scene : bundle.rock_02?.scene;
         if (!src) continue;
         this.heroPropsRoot.add(
-          placeExactModel(src, rx, getTerrainHeight(rx, rz), rz, i * 1.15, 0.85 + (i % 3) * 0.18, true, true, true, 0.10),
+          placeExactModel(src, rx, getTerrainHeight(rx, rz), rz, i * 1.15, 0.85 + (i % 3) * 0.18, true, false, true, 0.10),
         );
       }
     }
@@ -688,7 +690,7 @@ export class Environment {
         const fz = i < 6 ? TREE_POS.z + Math.sin(a) * r : Math.sin(a) * r;
         if (Math.hypot(fx - POND_CENTER.x, fz - POND_CENTER.z) < POND_RADIUS + 0.9) continue;
         this.foliageRoot.add(
-          placeExactModel(bundle.fern_single.scene, fx, getTerrainHeight(fx, fz), fz, a, 0.85 + (i % 3) * 0.16, true, true, true, 0.04),
+          placeExactModel(bundle.fern_single.scene, fx, getTerrainHeight(fx, fz), fz, a, 0.85 + (i % 3) * 0.16, true, false, true, 0.04),
         );
       }
     }

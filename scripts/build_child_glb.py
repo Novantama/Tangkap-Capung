@@ -22,6 +22,7 @@ FBX_PATH = os.path.join(RAW_DIR, "Aj.fbx")
 TEX_DIFF = os.path.join(RAW_DIR, "Boy01_diffuse.jpg")
 TEX_NORM = os.path.join(RAW_DIR, "Boy01_normal.jpg")
 TEX_SPEC = os.path.join(RAW_DIR, "Boy01_spec.jpg")
+TEX_FACE = os.path.join(RAW_DIR, "Boy01_FacialAnimMap.png")
 
 
 def reset_scene():
@@ -68,6 +69,9 @@ def wire_pbr_materials():
     norm_img = bpy.data.images.load(TEX_NORM, check_existing=True)
     norm_img.colorspace_settings.name = "Non-Color"
     spec_img = bpy.data.images.load(TEX_SPEC, check_existing=True) if os.path.exists(TEX_SPEC) else None
+    face_img = bpy.data.images.load(TEX_FACE, check_existing=True)
+    face_img.colorspace_settings.name = "sRGB"
+    face_img.pack()
 
     rough_img = None
     if spec_img:
@@ -100,6 +104,26 @@ def wire_pbr_materials():
         bsdf.location = (180, 0)
         nt.links.new(bsdf.outputs["BSDF"], out_node.inputs["Surface"])
 
+        mat_lower = mat.name.lower()
+        is_face_decal = ("eye" in mat_lower) or ("brow" in mat_lower) or ("mouth" in mat_lower)
+
+        if is_face_decal:
+            # Critical fix: eyes/brows/mouth UVs map to transparent RGBA Boy01_FacialAnimMap.png!
+            tex_f = nt.nodes.new("ShaderNodeTexImage")
+            tex_f.image = face_img
+            tex_f.location = (-360, 120)
+            nt.links.new(tex_f.outputs["Color"], bsdf.inputs["Base Color"])
+            nt.links.new(tex_f.outputs["Alpha"], bsdf.inputs["Alpha"])
+            set_bsdf_input(bsdf, ["Roughness"], 0.15 if "eye" in mat_lower else 0.72)
+            set_bsdf_input(bsdf, ["Metallic"], 0.0)
+            set_bsdf_input(bsdf, ["Specular IOR Level", "Specular"], 0.3)
+            if hasattr(mat, "blend_method"):
+                mat.blend_method = "BLEND"
+            if hasattr(mat, "shadow_method"):
+                mat.shadow_method = "NONE"
+            print(f"[child_glb] Wired RGBA FacialAnimMap: {mat.name}")
+            continue
+
         tex_d = nt.nodes.new("ShaderNodeTexImage")
         tex_d.image = diff_img
         tex_d.location = (-360, 260)
@@ -114,11 +138,7 @@ def wire_pbr_materials():
         nt.links.new(tex_n.outputs["Color"], nrm_map.inputs["Color"])
         nt.links.new(nrm_map.outputs["Normal"], bsdf.inputs["Normal"])
 
-        mat_lower = mat.name.lower()
-        if "eye" in mat_lower:
-            set_bsdf_input(bsdf, ["Roughness"], 0.08)
-            set_bsdf_input(bsdf, ["Coat Weight", "Clearcoat"], 0.9)
-        elif rough_img:
+        if rough_img:
             tex_r = nt.nodes.new("ShaderNodeTexImage")
             tex_r.image = rough_img
             tex_r.location = (-360, 0)
@@ -128,6 +148,7 @@ def wire_pbr_materials():
 
         set_bsdf_input(bsdf, ["Metallic"], 0.0)
         set_bsdf_input(bsdf, ["Specular IOR Level", "Specular"], 0.42)
+        print(f"[child_glb] Wired Body PBR: {mat.name}")
 
     bpy.ops.file.pack_all()
 
@@ -275,7 +296,7 @@ def main():
         export_materials="EXPORT",
         export_skins=True,
         export_animations=False,
-        export_image_format="JPEG",
+        export_image_format="AUTO",
         export_jpeg_quality=88,
     )
     print(f"[child_glb] Exported {OUT_GLB} ({os.path.getsize(OUT_GLB)/1024:.1f} KB)")

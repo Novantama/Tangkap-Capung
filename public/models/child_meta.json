@@ -97,9 +97,9 @@
     "world_height_m": 0.6202
   },
   "meshes": [
+    "Boy01_Eyes_Geo",
     "Boy01_Body_Geo",
     "h_Geo",
-    "Boy01_Brows_Geo",
-    "Boy01_Eyes_Geo"
+    "Boy01_Brows_Geo"
   ]
 }

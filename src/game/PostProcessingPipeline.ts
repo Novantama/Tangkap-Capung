@@ -71,42 +71,30 @@ export interface QualityProfile {
 
 export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   ultra: {
-    dprCap: 1.75,
-    shadowSize: 4096,
-    grassCount: 22000,
-    usePost: true,
-    useAO: true,
-    aoHalfRes: false,
-    useGodRays: true,
-    usePlanarWater: true,
-    dofMaxRadius: 1.0,
-    exposure: 1.06,
-  },
-  high: {
     dprCap: 1.5,
     shadowSize: 2048,
-    grassCount: 14000,
+    grassCount: 12000,
     usePost: true,
     useAO: true,
     aoHalfRes: true,
     useGodRays: true,
     usePlanarWater: true,
     dofMaxRadius: 0.8,
-    exposure: 1.04,
+    exposure: 1.0,
   },
-  medium: {
+  high: {
     dprCap: 1.25,
-    shadowSize: 2048,
-    grassCount: 8000,
+    shadowSize: 1024,
+    grassCount: 6500,
     usePost: true,
-    useAO: true,
+    useAO: false,
     aoHalfRes: true,
     useGodRays: false,
     usePlanarWater: false,
     dofMaxRadius: 0.0,
-    exposure: 1.02,
+    exposure: 1.0,
   },
-  low: {
+  medium: {
     dprCap: 1.0,
     shadowSize: 1024,
     grassCount: 4000,
@@ -116,7 +104,19 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
     useGodRays: false,
     usePlanarWater: false,
     dofMaxRadius: 0.0,
-    exposure: 1.04,
+    exposure: 1.0,
+  },
+  low: {
+    dprCap: 0.85,
+    shadowSize: 512,
+    grassCount: 2200,
+    usePost: false,
+    useAO: false,
+    aoHalfRes: true,
+    useGodRays: false,
+    usePlanarWater: false,
+    dofMaxRadius: 0.0,
+    exposure: 1.0,
   },
 };
 
@@ -193,23 +193,22 @@ export class PostProcessingPipeline {
     const isWebGL2 = this.renderer.capabilities.isWebGL2;
     this.composer = new EffectComposer(this.renderer, {
       frameBufferType: THREE.HalfFloatType,
-      multisampling: isWebGL2 ? (quality === 'ultra' ? 4 : 2) : 0,
+      multisampling: isWebGL2 && quality === 'ultra' ? 2 : 0,
     });
     this.composer.setSize(w, h);
 
     const renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(renderPass);
 
-    // Real-time screen-space ambient occlusion (contact shadows in grass, tree roots, pier planks)
     if (profile.useAO) {
       try {
         this.n8aoPass = new N8AOPostPass(this.scene, this.camera, w, h);
-        this.n8aoPass.configuration.aoRadius = 1.15;
+        this.n8aoPass.configuration.aoRadius = 1.1;
         this.n8aoPass.configuration.distanceFalloff = 1.0;
-        this.n8aoPass.configuration.intensity = quality === 'ultra' ? 2.1 : 1.7;
+        this.n8aoPass.configuration.intensity = 1.65;
         this.n8aoPass.configuration.halfRes = profile.aoHalfRes;
         this.n8aoPass.configuration.screenSpaceRadius = false;
-        this.n8aoPass.setQualityMode(quality === 'ultra' ? 'High' : 'Medium');
+        this.n8aoPass.setQualityMode('Medium');
         this.composer.addPass(this.n8aoPass);
       } catch (err) {
         console.warn('[PostProcessing] N8AO disabled due to init error:', err);
@@ -217,65 +216,72 @@ export class PostProcessingPipeline {
       }
     }
 
-    // Effect Pass 1: Volumetric Sun GodRays + Mipmap HDR Selective Bloom + Optional Bokeh DOF
-    const effects1: Effect[] = [];
-
-    if (profile.useGodRays) {
-      this.godRaysEffect = new GodRaysEffect(this.camera, this.sunMesh, {
-        height: quality === 'ultra' ? 480 : 320,
-        density: 0.94,
-        decay: 0.94,
-        weight: 0.36,
-        exposure: 0.32,
-        samples: quality === 'ultra' ? 50 : 36,
-        clampMax: 0.85,
-        blendFunction: BlendFunction.SCREEN,
-      });
-      effects1.push(this.godRaysEffect);
-    }
-
     this.bloomEffect = new BloomEffect({
       mipmapBlur: true,
-      luminanceThreshold: 0.96,
-      luminanceSmoothing: 0.18,
-      intensity: this.bloomEnabled ? 0.52 : 0.0,
-      radius: 0.58,
+      resolutionScale: quality === 'ultra' ? 0.6 : 0.5,
+      luminanceThreshold: 1.15,
+      luminanceSmoothing: 0.2,
+      intensity: this.bloomEnabled ? 0.42 : 0.0,
+      radius: 0.52,
     });
-    effects1.push(this.bloomEffect);
-
-    if (profile.dofMaxRadius > 0) {
-      this.dofEffect = new DepthOfFieldEffect(this.camera, {
-        focusDistance: 0.025,
-        focalLength: 0.032,
-        bokehScale: 0.0,
-        height: 480,
-      });
-      effects1.push(this.dofEffect);
-    }
-
-    this.composer.addPass(new EffectPass(this.camera, ...effects1));
-
-    // Effect Pass 2: Golden-Hour Split-Tone Grade + Micro-Contrast + Saturation + Subtle Vignette + AgX ToneMap + SMAA
     this.gradeEffect = new GoldenHourGradeEffect();
-    this.bcEffect = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.055 });
-    this.hsEffect = new HueSaturationEffect({ hue: 0.0, saturation: 0.09 });
-    this.vignetteEffect = new VignetteEffect({ eskil: false, offset: 0.28, darkness: 0.32 });
+    this.bcEffect = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.045 });
+    this.hsEffect = new HueSaturationEffect({ hue: 0.0, saturation: 0.08 });
+    this.vignetteEffect = new VignetteEffect({ eskil: false, offset: 0.28, darkness: 0.26 });
     this.toneEffect = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.smaaEffect = new SMAAEffect({
-      preset: quality === 'ultra' ? SMAAPreset.HIGH : SMAAPreset.MEDIUM,
-    });
 
-    this.composer.addPass(
-      new EffectPass(
-        this.camera,
-        this.gradeEffect,
-        this.bcEffect,
-        this.hsEffect,
-        this.vignetteEffect,
-        this.toneEffect,
-        this.smaaEffect,
-      ),
-    );
+    if (quality === 'ultra') {
+      const effects1: Effect[] = [];
+      if (profile.useGodRays) {
+        this.godRaysEffect = new GodRaysEffect(this.camera, this.sunMesh, {
+          height: 320,
+          density: 0.94,
+          decay: 0.94,
+          weight: 0.34,
+          exposure: 0.3,
+          samples: 36,
+          clampMax: 0.85,
+          blendFunction: BlendFunction.SCREEN,
+        });
+        effects1.push(this.godRaysEffect);
+      }
+      effects1.push(this.bloomEffect);
+      if (profile.dofMaxRadius > 0) {
+        this.dofEffect = new DepthOfFieldEffect(this.camera, {
+          focusDistance: 0.025,
+          focalLength: 0.032,
+          bokehScale: 0.0,
+          height: 360,
+        });
+        effects1.push(this.dofEffect);
+      }
+      this.composer.addPass(new EffectPass(this.camera, ...effects1));
+      this.smaaEffect = new SMAAEffect({ preset: SMAAPreset.MEDIUM });
+      this.composer.addPass(
+        new EffectPass(
+          this.camera,
+          this.gradeEffect,
+          this.bcEffect,
+          this.hsEffect,
+          this.vignetteEffect,
+          this.toneEffect,
+          this.smaaEffect,
+        ),
+      );
+    } else {
+      // High (60 FPS default): single ultra-fast fused EffectPass (<1.5ms GPU cost!)
+      this.composer.addPass(
+        new EffectPass(
+          this.camera,
+          this.bloomEffect,
+          this.gradeEffect,
+          this.bcEffect,
+          this.hsEffect,
+          this.vignetteEffect,
+          this.toneEffect,
+        ),
+      );
+    }
 
     this.initialized = true;
   }
@@ -283,7 +289,7 @@ export class PostProcessingPipeline {
   public setBloomEnabled(enabled: boolean): void {
     this.bloomEnabled = enabled;
     if (this.bloomEffect) {
-      this.bloomEffect.intensity = enabled ? 0.52 : 0.0;
+      this.bloomEffect.intensity = enabled ? 0.42 : 0.0;
     }
   }
 
