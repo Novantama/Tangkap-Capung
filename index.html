@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta name="theme-color" content="#d97736" />
+    <title>Tangkap Capung: Getah Pohon</title>
+  </head>
+  <body>
+    <div id="game-root">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Start Overlay -->
+      <div id="start-screen" class="overlay visible">
+        <div class="card hero-card">
+          <div class="badge">FASE 1 • PLAYABLE 3D PROTOTYPE</div>
+          <h1>Tangkap Capung</h1>
+          <p class="subtitle">Getah Pohon Nangka • Sore Kampung 3D</p>
+          <p class="desc">
+            Mengendap pelan di rumput sore, oleskan getah nangka di ujung lidi, lalu tempelkan ke
+            enam spesies capung sebelum langit berubah magrib!
+          </p>
+          <div class="controls-preview">
+            <div class="ctrl-item">
+              <span class="kbd">WASD / Panah</span>
+              <span>Jalan</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">C / Ctrl</span>
+              <span>Mengendap</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">Shift</span>
+              <span>Lari</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">Spasi / Klik</span>
+              <span>Tempel Lidi</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">E</span>
+              <span>Oles Getah</span>
+            </div>
+            <div class="ctrl-item">
+              <span class="kbd">B</span>
+              <span>Buku Koleksi</span>
+            </div>
+          </div>
+          <p class="touch-note">
+            Mendukung otomatis <strong>Keyboard &amp; Mouse</strong>, <strong>Layar Sentuh</strong>,
+            dan <strong>Gamepad Bluetooth</strong>.
+          </p>
+          <button id="btn-start" class="btn-primary">Mulai Berburu Sore</button>
+        </div>
+      </div>
+
+      <!-- HUD -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-top">
+          <!-- Left: Score, Combo, Species -->
+          <div class="hud-panel score-panel">
+            <div class="stat-block">
+              <span class="stat-label">SKOR</span>
+              <span id="hud-score" class="stat-value">0</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-block">
+              <span class="stat-label">KOMBO</span>
+              <span id="hud-combo" class="stat-value combo-value">x0</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-block">
+              <span class="stat-label">KOLEKSI</span>
+              <span id="hud-species" class="stat-value">0/6</span>
+            </div>
+          </div>
+
+          <!-- Center: Time of day (Golden Hour -> Magrib) -->
+          <div class="hud-panel time-panel">
+            <div class="time-header">
+              <span id="hud-time-phase" class="phase-label">Sore Cerah</span>
+              <span id="hud-clock" class="clock-value">16:00</span>
+            </div>
+            <div class="time-bar-track">
+              <div id="hud-time-fill" class="time-bar-fill"></div>
+            </div>
+          </div>
+
+          <!-- Right: Buttons -->
+          <div class="hud-actions">
+            <button id="btn-book" class="icon-btn" title="Buku Koleksi (B)">
+              📖 <span>Koleksi</span>
+            </button>
+            <button id="btn-audio" class="icon-btn" title="Suara On/Off">🔊</button>
+            <button id="btn-debug" class="icon-btn" title="Info Performa (F3)">⚡</button>
+          </div>
+        </div>
+
+        <!-- Contextual prompt banner -->
+        <div id="action-prompt" class="action-prompt hidden"></div>
+
+        <!-- Toast feedback -->
+        <div id="toast-container" class="toast-container"></div>
+
+        <!-- Debug overlay -->
+        <div id="debug-panel" class="debug-panel hidden">
+          <div>FPS: <span id="dbg-fps">60</span></div>
+          <div>Draw Calls: <span id="dbg-calls">0</span></div>
+          <div>Triangles: <span id="dbg-tris">0</span></div>
+          <div>DPR: <span id="dbg-dpr">1.0</span></div>
+          <div>Capung Aktif: <span id="dbg-bugs">0</span></div>
+        </div>
+
+        <!-- Bottom Left: Stance & Sap Meter -->
+        <div class="hud-bottom">
+          <div class="hud-panel sap-panel">
+            <div class="stance-row">
+              <span id="hud-stance" class="stance-badge walk">🚶 Jalan</span>
+              <span id="hud-sap-label" class="sap-status">Getah Segar</span>
+            </div>
+            <div id="hud-sap-drops" class="sap-drops" aria-label="Kesegaran Getah">
+              <span class="drop active"></span>
+              <span class="drop active"></span>
+              <span class="drop active"></span>
+              <span class="drop active"></span>
+              <span class="drop active"></span>
+            </div>
+          </div>
+
+          <div class="hud-hint-bar">
+            <span><strong>C/Ctrl</strong> Mengendap</span> •
+            <span><strong>Spasi/Klik</strong> Tempel</span> •
+            <span><strong>E</strong> Oles Getah di Pohon Nangka</span>
+          </div>
+        </div>
+
+        <!-- Touch Controls (shown on touch devices or small viewports) -->
+        <div id="touch-controls" class="touch-controls">
+          <div id="joystick-zone" class="joystick-zone">
+            <div class="joystick-base">
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+            <span class="joystick-label">Geser pelan = Mengendap</span>
+          </div>
+          <div class="touch-buttons">
+            <button id="touch-dip" class="touch-btn secondary">🍯 Oles</button>
+            <button id="touch-catch" class="touch-btn primary">🎯 Tempel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collection Book Modal -->
+      <div id="book-modal" class="overlay hidden">
+        <div class="card book-card">
+          <div class="modal-header">
+            <div>
+              <h2>Buku Koleksi Capung</h2>
+              <p class="modal-sub">Temukan keenam spesies capung sore kampung</p>
+            </div>
+            <button id="btn-close-book" class="close-btn" aria-label="Tutup">✕</button>
+          </div>
+          <div id="book-grid" class="book-grid"></div>
+        </div>
+      </div>
+
+      <!-- End of Day (Magrib) Summary Modal -->
+      <div id="end-screen" class="overlay hidden">
+        <div class="card hero-card">
+          <div class="badge magrib-badge">AZAN MAGRIB • WAKTUNYA PULANG</div>
+          <h2>Sore yang Seru!</h2>
+          <p class="desc">
+            Langit kampung sudah berubah ungu magrib. Ini hasil buruanmu hari ini:
+          </p>
+          <div class="summary-grid">
+            <div class="summary-box">
+              <span class="summary-num" id="end-score">0</span>
+              <span class="summary-label">Total Skor</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-num" id="end-total">0</span>
+              <span class="summary-label">Capung Tertangkap</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-num" id="end-species">0/6</span>
+              <span class="summary-label">Spesies Ditemukan</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-num" id="end-combo">x0</span>
+              <span class="summary-label">Kombo Tertinggi</span>
+            </div>
+          </div>
+          <div class="end-actions">
+            <button id="btn-end-book" class="btn-secondary">Lihat Buku Koleksi</button>
+            <button id="btn-restart" class="btn-primary">Main Sore Lagi</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
