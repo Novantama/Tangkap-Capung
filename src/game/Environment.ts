@@ -256,8 +256,8 @@ export class Environment {
       return t;
     };
 
-    const grassDiff = setupTex('./assets/ph/terrain/aerial_grass_rock/aerial_grass_rock_diff_1k.jpg', true, 16);
-    const grassNor = setupTex('./assets/ph/terrain/aerial_grass_rock/aerial_grass_rock_nor_gl_1k.jpg', false, 16);
+    const grassDiff = setupTex(assetUrl('assets/kampung-meadow-ground-nb.png'), true, 18);
+    const grassNor = setupTex('./assets/ph/terrain/aerial_grass_rock/aerial_grass_rock_nor_gl_1k.jpg', false, 18);
     const soilDiff = setupTex('./assets/ph/terrain/forrest_ground_01/forrest_ground_01_diff_1k.jpg', true, 14);
     const mudDiff = setupTex('./assets/ph/terrain/mud_forest/mud_forest_diff_1k.jpg', true, 14);
 
@@ -697,8 +697,10 @@ export class Environment {
       this.heroPropsRoot.add(placeExactModel(bundle.wooden_lantern_01.scene, lx, getTerrainHeight(lx, lz), lz, 0.4, 1.0, true, true, true));
     }
 
-    // 6. Lush Nano Banana tropical bush clusters (1 draw call InstancedMesh replacing dried shrub_single!)
+    // 6. Lush Nano Banana tropical bush clusters, towering coconut palms & kampung flowers (1 draw call each!)
     this.buildNanoBananaBushes();
+    this.buildCoconutPalms();
+    this.buildKampungFlowers();
     if (bundle.fern_single) {
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2;
@@ -711,13 +713,7 @@ export class Environment {
         );
       }
     }
-    if (bundle.flower_single) {
-      this.flowerPerches.forEach((p, idx) => {
-        this.foliageRoot.add(
-          placeExactModel(bundle.flower_single!.scene, p.x, getTerrainHeight(p.x, p.z), p.z, idx * 1.1, 0.9 + (idx % 2) * 0.2, true, false, true, 0.03),
-        );
-      });
-    }
+    // (Dried flower_single replaced by vibrant Nano Banana buildKampungFlowers() above!)
   }
 
   private buildNanoBananaBushes(): void {
@@ -807,6 +803,136 @@ export class Environment {
     }
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    this.foliageRoot.add(inst);
+  }
+
+  private buildCoconutPalms(): void {
+    const palmTex = loadCutoutBotanicalTexture(assetUrl('assets/coconut-palm-nb.png'), 22, 1.8);
+    const planeW = 6.8;
+    const planeH = 11.4;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    [0, Math.PI / 2].forEach((ang, pIdx) => {
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const hw = planeW * 0.5;
+      const base = pIdx * 4;
+      positions.push(
+        -hw * cosA, 0, -hw * sinA,
+        hw * cosA, 0, hw * sinA,
+        -hw * cosA, planeH, -hw * sinA,
+        hw * cosA, planeH, hw * sinA,
+      );
+      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
+      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    });
+
+    const palmGeo = new THREE.BufferGeometry();
+    palmGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    palmGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    palmGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    palmGeo.setIndex(indices);
+
+    const palmMat = new THREE.MeshStandardMaterial({
+      map: palmTex.map,
+      alphaTest: 0.34,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.45,
+    });
+
+    const spots: [number, number, number][] = [
+      [-18.5, -18.5, 1.05], [-9.5, -24.5, 1.15], [3.5, -25.0, 1.08],
+      [15.5, -22.5, 1.2], [22.5, -15.0, 1.0], [25.5, -3.5, 1.12],
+      [23.0, 10.5, 1.05], [14.5, 20.5, 0.98], [-4.5, 23.0, 1.1],
+      [-17.5, 19.5, 1.05], [-24.5, 7.5, 1.16], [-23.5, -6.5, 1.02],
+    ];
+    const inst = new THREE.InstancedMesh(palmGeo, palmMat, spots.length);
+    inst.castShadow = false;
+    inst.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    spots.forEach(([x, z, sc], i) => {
+      dummy.position.set(x, getTerrainHeight(x, z) - 0.35, z);
+      dummy.rotation.set(0, i * 0.85, (i % 2 === 0 ? 1 : -1) * 0.04);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    this.heroPropsRoot.add(inst);
+  }
+
+  private buildKampungFlowers(): void {
+    const flowerTex = loadCutoutBotanicalTexture(assetUrl('assets/kampung-flowers-nb.png'), 24, 2.0);
+    const w = 0.76;
+    const h = 0.68;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    [0, Math.PI / 2].forEach((ang, pIdx) => {
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const hw = w * 0.5;
+      const base = pIdx * 4;
+      positions.push(
+        -hw * cosA, 0, -hw * sinA,
+        hw * cosA, 0, hw * sinA,
+        -hw * cosA, h, -hw * sinA,
+        hw * cosA, h, hw * sinA,
+      );
+      normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
+      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    });
+
+    const fGeo = new THREE.BufferGeometry();
+    fGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    fGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    fGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    fGeo.setIndex(indices);
+
+    const fMat = new THREE.MeshStandardMaterial({
+      map: flowerTex.map,
+      alphaTest: 0.36,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+      metalness: 0.0,
+      envMapIntensity: 0.5,
+    });
+
+    const perPerch = 3;
+    const total = this.flowerPerches.length * perPerch;
+    const inst = new THREE.InstancedMesh(fGeo, fMat, total);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    this.flowerPerches.forEach((p, pi) => {
+      for (let k = 0; k < perPerch; k++) {
+        const a = (k / perPerch) * Math.PI * 2 + pi * 0.7;
+        const r = k === 0 ? 0 : 0.38;
+        const fx = p.x + Math.cos(a) * r;
+        const fz = p.z + Math.sin(a) * r;
+        const sc = k === 0 ? 1.05 : 0.76 + (k % 2) * 0.16;
+        dummy.position.set(fx, getTerrainHeight(fx, fz) - 0.04, fz);
+        dummy.rotation.set(0, a, 0);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx++, dummy.matrix);
+      }
+    });
+    inst.instanceMatrix.needsUpdate = true;
     this.foliageRoot.add(inst);
   }
 

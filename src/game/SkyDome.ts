@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from './WebGLPreflight';
 
 /**
  * Physical Rayleigh + Mie Atmospheric SkyDome with:
@@ -23,6 +24,11 @@ export class SkyDome {
 
   private readonly starsMat: THREE.PointsMaterial;
   private readonly sunMat: THREE.MeshBasicMaterial;
+  private readonly panoUniforms: {
+    uMap: { value: THREE.Texture };
+    uTint: { value: THREE.Color };
+    uOpacity: { value: number };
+  };
   private readonly sunDirTmp = new THREE.Vector3();
 
   private readonly zenAfternoon = new THREE.Color(0x2d6cb5);
@@ -149,6 +155,56 @@ export class SkyDome {
     skyMesh.frustumCulled = false;
     this.group.add(skyMesh);
 
+    // 360° 1990s Indonesian Kampung Horizon Panorama Cylinder (mountains, palms, terracotta roofs, mosque dome!)
+    const panoTex = new THREE.TextureLoader().load(assetUrl('assets/kampung-horizon-pano-nb.png'));
+    panoTex.colorSpace = THREE.SRGBColorSpace;
+    panoTex.wrapS = THREE.RepeatWrapping;
+    panoTex.wrapT = THREE.ClampToEdgeWrapping;
+    panoTex.repeat.set(2, 1);
+    panoTex.anisotropy = 4;
+
+    this.panoUniforms = {
+      uMap: { value: panoTex },
+      uTint: { value: new THREE.Color(0xffe8cc) },
+      uOpacity: { value: 0.94 },
+    };
+
+    const panoGeo = new THREE.CylinderGeometry(92, 92, 34, 64, 1, true);
+    const panoMat = new THREE.ShaderMaterial({
+      uniforms: this.panoUniforms,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        uniform vec3 uTint;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          vec3 col = texture2D(uMap, vUv).rgb * uTint;
+          // Smooth seamless top fade into procedural Rayleigh/Mie sky & clouds
+          float topFade = smoothstep(0.92, 0.50, vUv.y);
+          float bottomFade = smoothstep(0.0, 0.14, vUv.y);
+          float alpha = topFade * bottomFade * uOpacity;
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(max(col, vec3(0.0)), alpha);
+        }
+      `,
+    });
+    const panoMesh = new THREE.Mesh(panoGeo, panoMat);
+    panoMesh.position.y = 11.2;
+    panoMesh.renderOrder = -1;
+    panoMesh.frustumCulled = false;
+    this.group.add(panoMesh);
+
     // Dedicated HDR Sun Disc Mesh feeding pmndrs/postprocessing GodRaysEffect
     const sunGeo = new THREE.SphereGeometry(5.6, 20, 16);
     this.sunMat = new THREE.MeshBasicMaterial({
@@ -229,5 +285,22 @@ export class SkyDome {
 
     // Stars gently emerge past golden sunset into twilight Maghrib
     this.starsMat.opacity = THREE.MathUtils.smoothstep(dayProgress, 0.52, 0.96) * 0.88;
+
+    // Tint the 1990s kampung horizon panorama smoothly from Golden Hour -> Sunset -> Maghrib dusk
+    if (dayProgress < 0.55) {
+      const t = dayProgress / 0.55;
+      this.panoUniforms.uTint.value.setRGB(
+        THREE.MathUtils.lerp(1.04, 1.08, t),
+        THREE.MathUtils.lerp(0.96, 0.72, t),
+        THREE.MathUtils.lerp(0.86, 0.54, t),
+      );
+    } else {
+      const t = (dayProgress - 0.55) / 0.45;
+      this.panoUniforms.uTint.value.setRGB(
+        THREE.MathUtils.lerp(1.08, 0.42, t),
+        THREE.MathUtils.lerp(0.72, 0.28, t),
+        THREE.MathUtils.lerp(0.54, 0.52, t),
+      );
+    }
   }
 }

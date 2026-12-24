@@ -394,32 +394,42 @@ def build_pohon_nangka_glb():
     add_box_uv(bm, scale=0.6)
     link_mesh("NangkaTrunk", bm, [bark_mat])
 
-    # Lush alpha-cutout tropical Jackfruit foliage leaf cards (replaces smooth blobs!)
-    def make_jackfruit_foliage_tex(size=512):
-        yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
-        alpha = np.zeros((size, size), dtype=np.float32)
-        rgb = np.zeros((size, size, 3), dtype=np.float32)
-        rng_t = np.random.default_rng(707)
-        for _ in range(38):
-            cx = float(rng_t.uniform(0.18, 0.82))
-            cy = float(rng_t.uniform(0.18, 0.82))
-            ang = float(rng_t.uniform(0, math.tau))
-            lx = float(rng_t.uniform(0.13, 0.21))
-            ly = float(rng_t.uniform(0.06, 0.095))
-            dx, dy = xx - cx, yy - cy
-            u = dx * math.cos(ang) + dy * math.sin(ang)
-            v = -dx * math.sin(ang) + dy * math.cos(ang)
-            dist = (u / lx) ** 2 + (v / ly) ** 2
-            mask = (dist <= 1.0).astype(np.float32)
-            # Rich dark-emerald shadow leaf to sunlit olive-green jackfruit leaf
-            shade = float(rng_t.uniform(0.62, 1.18))
-            vein = np.exp(-((v / 0.012) ** 2)) * 0.14
-            base = (np.array([0.13, 0.29, 0.08], dtype=np.float32) * shade)[None, None, :] + vein[:, :, None]
-            alpha = np.maximum(alpha, mask)
-            rgb = np.where(mask[:, :, None] > 0.5, base, rgb)
-        return make_img_from_array("JackfruitFoliageCards", np.concatenate([np.clip(rgb, 0, 1), alpha[:, :, None]], axis=2), "sRGB")
-
-    foliage_img = make_jackfruit_foliage_tex(512)
+    # Real Nano Banana Jackfruit foliage leaf cards (alpha-keyed from solid black #000000!)
+    nb_canopy_path = os.path.join(ASSETS_DIR, "nangka-canopy-nb.png")
+    if os.path.exists(nb_canopy_path):
+        src_img = bpy.data.images.load(nb_canopy_path)
+        cw, ch = src_img.size
+        px = np.array(src_img.pixels[:], dtype=np.float32).reshape((ch, cw, 4))
+        rgb = px[:, :, :3]
+        max_c = np.max(rgb, axis=2)
+        alpha = np.clip((max_c - 0.06) / 0.14, 0.0, 1.0)
+        rgba = np.concatenate([np.clip(rgb, 0.0, 1.0), alpha[:, :, None]], axis=2)
+        foliage_img = make_img_from_array("JackfruitFoliageCards", rgba, "sRGB")
+        bpy.data.images.remove(src_img)
+    else:
+        def make_jackfruit_foliage_tex(size=512):
+            yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
+            alpha = np.zeros((size, size), dtype=np.float32)
+            rgb = np.zeros((size, size, 3), dtype=np.float32)
+            rng_t = np.random.default_rng(707)
+            for _ in range(38):
+                cx = float(rng_t.uniform(0.18, 0.82))
+                cy = float(rng_t.uniform(0.18, 0.82))
+                ang = float(rng_t.uniform(0, math.tau))
+                lx = float(rng_t.uniform(0.13, 0.21))
+                ly = float(rng_t.uniform(0.06, 0.095))
+                dx, dy = xx - cx, yy - cy
+                u = dx * math.cos(ang) + dy * math.sin(ang)
+                v = -dx * math.sin(ang) + dy * math.cos(ang)
+                dist = (u / lx) ** 2 + (v / ly) ** 2
+                mask = (dist <= 1.0).astype(np.float32)
+                shade = float(rng_t.uniform(0.62, 1.18))
+                vein = np.exp(-((v / 0.012) ** 2)) * 0.14
+                base = (np.array([0.13, 0.29, 0.08], dtype=np.float32) * shade)[None, None, :] + vein[:, :, None]
+                alpha = np.maximum(alpha, mask)
+                rgb = np.where(mask[:, :, None] > 0.5, base, rgb)
+            return make_img_from_array("JackfruitFoliageCards", np.concatenate([np.clip(rgb, 0, 1), alpha[:, :, None]], axis=2), "sRGB")
+        foliage_img = make_jackfruit_foliage_tex(512)
     foliage_mat = bpy.data.materials.new("JackfruitFoliageCards")
     foliage_mat.use_nodes = True
     fnt = foliage_mat.node_tree
@@ -512,12 +522,31 @@ def build_pohon_nangka_glb():
 def build_kampung_90s_kit_glb():
     reset_scene()
 
-    wood_dark = make_mat("WoodDark", (0.24, 0.15, 0.08), roughness=0.84)
-    wood_plank = make_mat("WoodPlank", (0.42, 0.28, 0.16), roughness=0.80)
-    bamboo = make_mat("Bamboo90s", (0.64, 0.50, 0.26), roughness=0.72)
-    terracotta = make_mat("Genteng90s", (0.50, 0.20, 0.11), roughness=0.78)
-    gedek = make_mat("Gedek90s", (0.58, 0.45, 0.27), roughness=0.88)
+    wood_dark = make_mat("WoodDark", (0.20, 0.12, 0.07), roughness=0.88)
+    wood_plank = make_mat("WoodPlank", (0.38, 0.24, 0.13), roughness=0.84)
+    bamboo = make_mat("Bamboo90s", (0.60, 0.46, 0.23), roughness=0.76)
+    terracotta = make_mat("Genteng90s", (0.44, 0.17, 0.09), roughness=0.82)
+    gedek = make_mat("Gedek90s", (0.50, 0.38, 0.22), roughness=0.90)
+    plaster_cream = make_mat("TembokKapur90s", (0.76, 0.69, 0.56), roughness=0.92)
+    stone_base = make_mat("BatuKali90s", (0.24, 0.23, 0.21), roughness=0.94)
     win_glow = make_mat("KampungWindowGlow", (0.98, 0.78, 0.36), roughness=0.22, emission=(1.0, 0.70, 0.26), emission_strength=2.2)
+
+    # Wire bamboo-fence.jpg onto Gedek90s if available for crisp woven detail
+    bamboo_img_path = os.path.join(ASSETS_DIR, "bamboo-fence.jpg")
+    if os.path.exists(bamboo_img_path):
+        gnt = gedek.node_tree
+        gbsdf = gnt.nodes["Principled BSDF"]
+        gimg = bpy.data.images.load(bamboo_img_path)
+        gimg.colorspace_settings.name = "sRGB"
+        gimg.pack()
+        gtex = gnt.nodes.new("ShaderNodeTexImage")
+        gtex.image = gimg
+        gnt.links.new(gtex.outputs["Color"], gbsdf.inputs["Base Color"])
+        gbump = gnt.nodes.new("ShaderNodeBump")
+        gbump.inputs["Strength"].default_value = 0.35
+        gbump.inputs["Distance"].default_value = 0.02
+        gnt.links.new(gtex.outputs["Color"], gbump.inputs["Height"])
+        gnt.links.new(gbump.outputs["Normal"], gbsdf.inputs["Normal"])
     bulb_glow = make_mat("Bohlam90s", (1.0, 0.88, 0.54), roughness=0.1, emission=(1.0, 0.80, 0.32), emission_strength=4.0)
     chalkboard = make_mat("PapanKapur", (0.08, 0.14, 0.10), roughness=0.92)
     glass_jar = make_mat("ToplesGlass", (0.85, 0.94, 0.96), roughness=0.10, coat=1.0, alpha=0.34)
@@ -711,24 +740,46 @@ def build_kampung_90s_kit_glb():
     add_cyl(rbm, (0, 0, 1.12), (0, 0, 1.34), 0.032, 0.028, 8, 1)
     link_mesh("CattailReed", rbm, [reed_mat, head_mat])
 
-    # 12. JogloHouse — 10.5m x 8.2m x 6.1m authentic kampung house WITH DEEP HILLSIDE PLINTH!
+    # 12. JogloHouse — 10.5m x 8.2m x 6.2m authentic 1990s Javanese Kampung house (stone plinth, lime wall, woven gedek, porch pillars, fascia & 2-tier terracotta roof!)
     hbm = bmesh.new()
-    add_box(hbm, 0, 0, -0.85, 9.6, 7.2, 2.7, 0)
-    add_box(hbm, 0, 0.4, 2.0, 7.8, 5.2, 3.0, 1)
+    # Deep stone foundation plinth (mat 5 = stone_base)
+    add_box(hbm, 0, 0, -0.75, 9.8, 7.6, 2.5, 5)
+    # Aged cream lime-plastered lower wall (mat 4 = plaster_cream)
+    add_box(hbm, 0, 0.35, 1.05, 7.9, 5.4, 1.25, 4)
+    # Upper woven bamboo gedek wall (mat 1 = gedek)
+    add_box(hbm, 0, 0.35, 2.55, 7.82, 5.32, 1.85, 1)
+    # Wooden corner beams & horizontal mid-rail (mat 0 = wood_dark)
+    for cx in (-3.95, 3.95):
+        for cy in (-2.30, 3.00):
+            add_box(hbm, cx, cy, 1.98, 0.22, 0.22, 3.1, 0)
+    add_box(hbm, 0, -2.30, 1.65, 8.1, 0.16, 0.12, 0)
+    # Front porch (serambi) columns & railing
     for px in (-4.1, -1.5, 1.5, 4.1):
-        add_box(hbm, px, -2.85, 1.85, 0.22, 0.22, 2.75, 0)
-    for wx in (-2.4, 2.4):
-        add_box(hbm, wx, -2.23, 2.05, 1.25, 0.08, 1.05, 3)
-    add_box(hbm, 0, -2.23, 1.72, 1.15, 0.08, 2.05, 0)
-    vb = [hbm.verts.new((-5.5, -4.2, 3.1)), hbm.verts.new((5.5, -4.2, 3.1)), hbm.verts.new((5.5, 4.2, 3.1)), hbm.verts.new((-5.5, 4.2, 3.1))]
-    vm = [hbm.verts.new((-3.1, -2.1, 4.55)), hbm.verts.new((3.1, -2.1, 4.55)), hbm.verts.new((3.1, 2.1, 4.55)), hbm.verts.new((-3.1, 2.1, 4.55))]
-    vt = [hbm.verts.new((-1.7, 0.0, 6.1)), hbm.verts.new((1.7, 0.0, 6.1))]
+        add_box(hbm, px, -3.1, 1.82, 0.20, 0.20, 2.75, 0)
+    add_box(hbm, -2.8, -3.1, 0.98, 2.4, 0.10, 0.10, 0)
+    add_box(hbm, 2.8, -3.1, 0.98, 2.4, 0.10, 0.10, 0)
+    # Recessed wooden door & shuttered krepyak windows with warm evening glass
+    add_box(hbm, 0, -2.36, 1.58, 1.18, 0.12, 2.15, 0)
+    for wx in (-2.35, 2.35):
+        add_box(hbm, wx, -2.33, 2.02, 1.38, 0.10, 1.16, 0)
+        add_box(hbm, wx, -2.38, 2.02, 1.12, 0.06, 0.92, 3)
+        # Window mullion crossbars
+        add_box(hbm, wx, -2.42, 2.02, 0.06, 0.04, 0.96, 0)
+        add_box(hbm, wx, -2.42, 2.02, 1.16, 0.04, 0.06, 0)
+    # Roof wooden fascia trim (lisplang)
+    add_box(hbm, 0, -4.3, 3.05, 11.4, 0.14, 0.18, 0)
+    add_box(hbm, 0, 4.3, 3.05, 11.4, 0.14, 0.18, 0)
+    # Two-tier Limasan/Joglo terracotta tile roof (mat 2 = terracotta)
+    vb = [hbm.verts.new((-5.8, -4.4, 3.05)), hbm.verts.new((5.8, -4.4, 3.05)), hbm.verts.new((5.8, 4.4, 3.05)), hbm.verts.new((-5.8, 4.4, 3.05))]
+    vm = [hbm.verts.new((-3.2, -2.15, 4.55)), hbm.verts.new((3.2, -2.15, 4.55)), hbm.verts.new((3.2, 2.15, 4.55)), hbm.verts.new((-3.2, 2.15, 4.55))]
+    vt = [hbm.verts.new((-1.75, 0.0, 6.2)), hbm.verts.new((1.75, 0.0, 6.2))]
     for i in range(4):
         ni = (i + 1) % 4
         hbm.faces.new((vb[i], vb[ni], vm[ni], vm[i])).material_index = 2
     for fc in [(vm[0], vm[1], vt[1], vt[0]), (vm[2], vm[3], vt[0], vt[1]), (vm[1], vm[2], vt[1]), (vm[3], vm[0], vt[0])]:
         hbm.faces.new(fc).material_index = 2
-    link_mesh("JogloHouse", hbm, [wood_dark, gedek, terracotta, win_glow])
+    add_box_uv(hbm, scale=0.45)
+    link_mesh("JogloHouse", hbm, [wood_dark, gedek, terracotta, win_glow, plaster_cream, stone_base])
 
     out_path = os.path.join(OUT_DIR, "kampung_90s_kit.glb")
     bpy.ops.export_scene.gltf(filepath=out_path, export_format="GLB", export_yup=True, export_texcoords=True, export_normals=True, export_materials="EXPORT")
