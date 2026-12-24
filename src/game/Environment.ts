@@ -237,22 +237,26 @@ export class Environment {
     trunk.receiveShadow = true;
     treeGroup.add(trunk);
 
-    // Main branches
+    // Main branches (instanced: 1 draw call)
     const branchGeo = new THREE.CylinderGeometry(0.28, 0.48, 3.0, 7);
     const branchAngles = [
       { rx: 0.55, rz: 0.3, x: 0.7, y: 4.5, z: 0.6 },
       { rx: -0.5, rz: -0.45, x: -0.8, y: 4.6, z: -0.6 },
       { rx: 0.35, rz: -0.6, x: -0.6, y: 4.3, z: 0.7 },
     ];
-    branchAngles.forEach((b) => {
-      const br = new THREE.Mesh(branchGeo, barkMat);
-      br.position.set(b.x, b.y, b.z);
-      br.rotation.set(b.rx, 0, b.rz);
-      br.castShadow = true;
-      treeGroup.add(br);
+    const branchesInst = new THREE.InstancedMesh(branchGeo, barkMat, branchAngles.length);
+    branchesInst.castShadow = true;
+    const dummy = new THREE.Object3D();
+    branchAngles.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(b.rx, 0, b.rz);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      branchesInst.setMatrixAt(i, dummy.matrix);
     });
+    treeGroup.add(branchesInst);
 
-    // Hanging jackfruits (Buah Nangka) directly on trunk/branches!
+    // Hanging jackfruits (Buah Nangka) directly on trunk/branches (instanced: 1 draw call)
     const fruitMat = new THREE.MeshStandardMaterial({
       color: 0x84a92c,
       roughness: 0.75,
@@ -263,13 +267,20 @@ export class Environment {
       [-0.85, 3.4, 0.55],
       [0.35, 3.7, -0.85],
     ];
-    fruitCoords.forEach(([fx, fy, fz]) => {
-      const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.36, 9, 8), fruitMat);
-      fruit.scale.set(0.78, 1.32, 0.78);
-      fruit.position.set(fx, fy, fz);
-      fruit.castShadow = true;
-      treeGroup.add(fruit);
+    const fruitsInst = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.36, 9, 8),
+      fruitMat,
+      fruitCoords.length,
+    );
+    fruitsInst.castShadow = true;
+    fruitCoords.forEach(([fx, fy, fz], i) => {
+      dummy.position.set(fx, fy, fz);
+      dummy.rotation.set(0, i, 0);
+      dummy.scale.set(0.78, 1.32, 0.78);
+      dummy.updateMatrix();
+      fruitsInst.setMatrixAt(i, dummy.matrix);
     });
+    treeGroup.add(fruitsInst);
 
     // Glowing amber sap notch (tempat oles getah) on front-right of trunk
     const sapMat = new THREE.MeshPhysicalMaterial({
@@ -301,36 +312,38 @@ export class Environment {
     this.sapRingMesh.position.y = 0.05;
     treeGroup.add(this.sapRingMesh);
 
-    // Lush layered foliage canopy
-    const leafMatDark = new THREE.MeshStandardMaterial({
-      color: 0x255b26,
-      roughness: 0.8,
+    // Lush layered foliage canopy (instanced: 1 draw call!)
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.78,
       flatShading: true,
     });
-    const leafMatBright = new THREE.MeshStandardMaterial({
-      color: 0x3b7a2c,
-      roughness: 0.75,
-      flatShading: true,
-    });
-    const blobs: [number, number, number, number, boolean][] = [
-      [0, 6.4, 0, 2.7, false],
-      [2.1, 5.7, 1.1, 1.9, true],
-      [-2.0, 5.9, 1.0, 2.0, false],
-      [1.4, 5.8, -1.8, 1.95, true],
-      [-1.7, 5.6, -1.7, 2.1, false],
-      [0.3, 7.6, 0.2, 1.95, true],
+    const blobs: [number, number, number, number, number][] = [
+      [0, 6.4, 0, 2.7, 0x255b26],
+      [2.1, 5.7, 1.1, 1.9, 0x3b7a2c],
+      [-2.0, 5.9, 1.0, 2.0, 0x255b26],
+      [1.4, 5.8, -1.8, 1.95, 0x3b7a2c],
+      [-1.7, 5.6, -1.7, 2.1, 0x255b26],
+      [0.3, 7.6, 0.2, 1.95, 0x458b32],
     ];
-    blobs.forEach(([x, y, z, r, bright]) => {
-      const m = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(r, 1),
-        bright ? leafMatBright : leafMatDark,
-      );
-      m.position.set(x, y, z);
-      m.scale.y = 0.78;
-      m.castShadow = true;
-      m.receiveShadow = true;
-      this.canopyGroup.add(m);
+    const canopyInst = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1.0, 1),
+      canopyMat,
+      blobs.length,
+    );
+    canopyInst.castShadow = true;
+    canopyInst.receiveShadow = true;
+    const leafCol = new THREE.Color();
+    blobs.forEach(([x, y, z, r, hex], i) => {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, i * 0.6, 0);
+      dummy.scale.set(r, r * 0.78, r);
+      dummy.updateMatrix();
+      canopyInst.setMatrixAt(i, dummy.matrix);
+      canopyInst.setColorAt(i, leafCol.setHex(hex));
     });
+    if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
+    this.canopyGroup.add(canopyInst);
     treeGroup.add(this.canopyGroup);
 
     this.group.add(treeGroup);

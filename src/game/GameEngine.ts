@@ -126,7 +126,7 @@ export class GameEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.hemiLight = new THREE.HemisphereLight(0xffe7c2, 0x3b4d2b, 0.95);
+    this.hemiLight = new THREE.HemisphereLight(0xffe7c2, 0x4f6838, 1.25);
     this.scene.add(this.hemiLight);
 
     // Systems
@@ -401,9 +401,9 @@ export class GameEngine {
     this.fog.color.copy(this.curSky).lerp(this.curSun, 0.25);
 
     this.sunLight.color.copy(this.curSun);
-    this.sunLight.intensity = 2.4 - dayProgress * 1.1;
+    this.sunLight.intensity = 2.5 - dayProgress * 1.1;
     this.hemiLight.color.copy(this.curSky);
-    this.hemiLight.intensity = 1.0 - dayProgress * 0.32;
+    this.hemiLight.intensity = 1.25 - dayProgress * 0.42;
 
     // Shadow frustum follows player with lowering golden-hour sun angle
     const sunElev = THREE.MathUtils.lerp(18, 6.5, dayProgress);

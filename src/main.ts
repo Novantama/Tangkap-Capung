@@ -162,16 +162,23 @@ document.getElementById('btn-start')!.addEventListener('click', () => {
   showToast('Mengendaplah pelan [C/Ctrl] untuk mendekati capung!');
 });
 
-document.getElementById('btn-book')!.addEventListener('click', () => toggleBook());
+document.getElementById('btn-book')!.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  toggleBook();
+});
 document.getElementById('btn-close-book')!.addEventListener('click', () => toggleBook(false));
 
 const btnAudio = document.getElementById('btn-audio')!;
-btnAudio.addEventListener('click', () => {
+btnAudio.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
   const muted = engine.toggleMute();
   btnAudio.textContent = muted ? '🔇' : '🔊';
 });
 
-document.getElementById('btn-debug')!.addEventListener('click', toggleDebug);
+document.getElementById('btn-debug')!.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLElement).blur();
+  toggleDebug();
+});
 
 document.getElementById('btn-end-book')!.addEventListener('click', () => {
   if (lastSnapshot) renderBook(lastSnapshot);

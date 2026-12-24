@@ -48,6 +48,7 @@ export class InputManager {
       this.keys.add(code);
 
       if (code === 'Space' || code === 'KeyF') {
+        if (code === 'Space') e.preventDefault();
         this.catchQueued = true;
       } else if (code === 'KeyE') {
         this.dipQueued = true;
