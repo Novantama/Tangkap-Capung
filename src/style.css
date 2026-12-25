@@ -738,8 +738,8 @@ body,
 }
 
 .time-panel {
-  min-width: 240px;
-  flex: 0 1 340px;
+  min-width: 260px;
+  flex: 0 1 420px;
 }
 
 .time-header {
@@ -1020,7 +1020,7 @@ body.is-touch .hud-hint-bar {
 
 body.is-touch .hud-bottom {
   bottom: max(14px, env(safe-area-inset-bottom));
-  left: 44%;
+  left: 46%;
   right: auto;
   transform: translateX(-50%);
   justify-content: center;
@@ -1029,7 +1029,7 @@ body.is-touch .hud-bottom {
 
 body.is-touch .sap-panel {
   min-width: 0;
-  padding: 4px 7px;
+  padding: 4px 6px;
   border-radius: 12px;
   background: rgba(20, 13, 10, 0.56);
   backdrop-filter: blur(6px);
@@ -1042,12 +1042,12 @@ body.is-touch .stance-row {
 }
 
 body.is-touch .stance-badge {
-  font-size: 9.5px;
+  font-size: 9px;
   padding: 2px 5px;
 }
 
 body.is-touch .sap-status {
-  font-size: 9.5px;
+  font-size: 9px;
 }
 
 body.is-touch .noise-meter {
@@ -1056,13 +1056,13 @@ body.is-touch .noise-meter {
 }
 
 body.is-touch .sap-drops {
-  gap: 3.5px;
+  gap: 3px;
   justify-content: center;
 }
 
 body.is-touch .drop {
-  width: 11px;
-  height: 7.5px;
+  width: 10px;
+  height: 7px;
 }
 
 body.is-touch .action-prompt {
@@ -1455,6 +1455,10 @@ body.is-touch .toast-container {
   flex-shrink: 0;
   opacity: 0.78;
   filter: sepia(0.35);
+}
+.species-silhouette.discovered {
+  opacity: 1;
+  filter: none;
 }
 .notebook-90s h2 { color: #5b2e12 !important; }
 .notebook-90s .modal-sub { color: #6e4e37 !important; }

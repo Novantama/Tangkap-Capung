@@ -1,0 +1,31 @@
+{
+  "forbidSphericalGeometry": true,
+  "heroTrees": [
+    {
+      "id": "pohon_nangka_utama",
+      "posXZ": [
+        12.5,
+        -5.5
+      ],
+      "sprite": "assets/ultimate/sprites/13_pohon_nangka_berbuah_alpha.png",
+      "scale": 5.4
+    },
+    {
+      "id": "pohon_mangga_barat",
+      "posXZ": [
+        -15.5,
+        4.0
+      ],
+      "sprite": "assets/ultimate/sprites/14_pohon_mangga_kampung_alpha.png",
+      "scale": 5.0
+    }
+  ],
+  "yardPlants": [
+    "assets/ultimate/sprites/17_tanaman_hias_soka_bougenville_alpha.png",
+    "assets/ultimate/sprites/18_semak_kembang_sepatu_melati_alpha.png"
+  ],
+  "eastNaturalBorder": [
+    "assets/ultimate/sprites/15_rumpun_pisang_alpha.png",
+    "assets/ultimate/sprites/16_rumpun_bambu_kampung_alpha.png"
+  ]
+}

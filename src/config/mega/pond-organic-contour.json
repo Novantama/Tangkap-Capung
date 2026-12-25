@@ -1,0 +1,141 @@
+{
+  "description": "Kontur empang organik non-bulat (24 titik poligon asimetris) untuk menggantikan bentuk lingkaran sempurna",
+  "waterLevelY": -0.18,
+  "bankTexture": "assets/mega/hero/07_tepi_empang_lumpur_batu.jpg",
+  "bankNormal": "assets/mega/pbr/07_tepi_empang_lumpur_batu_normal.jpg",
+  "bankRoughness": "assets/mega/pbr/07_tepi_empang_lumpur_batu_roughness.jpg",
+  "polygonXZ": [
+    [
+      -9.2,
+      3.8
+    ],
+    [
+      -7.8,
+      1.4
+    ],
+    [
+      -5.2,
+      0.2
+    ],
+    [
+      -2.1,
+      -0.6
+    ],
+    [
+      1.4,
+      -0.3
+    ],
+    [
+      4.6,
+      0.5
+    ],
+    [
+      7.4,
+      1.8
+    ],
+    [
+      9.1,
+      4.1
+    ],
+    [
+      9.6,
+      6.9
+    ],
+    [
+      8.2,
+      9.4
+    ],
+    [
+      5.8,
+      11.2
+    ],
+    [
+      2.9,
+      12.1
+    ],
+    [
+      -0.4,
+      11.6
+    ],
+    [
+      -3.1,
+      12.4
+    ],
+    [
+      -6.2,
+      11.5
+    ],
+    [
+      -8.4,
+      9.6
+    ],
+    [
+      -9.8,
+      7.1
+    ],
+    [
+      -9.6,
+      5.2
+    ]
+  ],
+  "mudBankWidthMeters": {
+    "min": 1.1,
+    "max": 2.4
+  },
+  "reedClusterAnchorsXZ": [
+    [
+      -8.9,
+      4.2
+    ],
+    [
+      -7.1,
+      1.1
+    ],
+    [
+      6.8,
+      1.6
+    ],
+    [
+      8.8,
+      5.8
+    ],
+    [
+      6.4,
+      10.7
+    ],
+    [
+      -5.8,
+      11.1
+    ],
+    [
+      -9.1,
+      8.2
+    ]
+  ],
+  "riverStoneAnchorsXZ": [
+    [
+      -5.4,
+      0.5
+    ],
+    [
+      -1.8,
+      -0.4
+    ],
+    [
+      3.9,
+      0.7
+    ],
+    [
+      8.4,
+      3.5
+    ],
+    [
+      3.2,
+      11.8
+    ],
+    [
+      -3.4,
+      12.0
+    ]
+  ]
+}

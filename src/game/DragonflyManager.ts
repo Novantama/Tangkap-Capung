@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import habitatAnchors from '../config/mega/dragonfly-habitat-anchors.json';
 import { getTerrainHeight, type Environment } from './Environment';
 import {
-  POND_CENTER,
-  POND_RADIUS,
   SPECIES_MAP,
-  TREE_POS,
   type SpeciesDefinition,
   type SpeciesId,
 } from './types';
+import { assetUrl } from './WebGLPreflight';
 
 type BugState = 'perched' | 'alert' | 'cruising' | 'fleeing' | 'respawn';
 
@@ -126,8 +125,18 @@ export class DragonflyManager {
     this.ringInst = new THREE.InstancedMesh(ringGeo, ringMat, MAX_BUGS);
     this.ringInst.frustumCulled = false;
 
-    const sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
-    const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    const sparkTex = new THREE.TextureLoader().load(assetUrl('assets/mega/vfx/kilau_tangkap_sempurna.png'));
+    sparkTex.colorSpace = THREE.SRGBColorSpace;
+    const sparkGeo = new THREE.PlaneGeometry(0.24, 0.24);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      map: sparkTex,
+      color: 0xffffff,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
     this.sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
     this.sparkInst.frustumCulled = false;
 
@@ -404,48 +413,54 @@ export class DragonflyManager {
   }
 
   private pickHabitatSpot(id: SpeciesId): THREE.Vector3 {
+    const zones = habitatAnchors.zones;
+    const sampleZone = (zone: { centerXZ: number[]; radius: number }, yMin: number, ySpan: number) => {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * zone.radius;
+      const x = zone.centerXZ[0] + Math.cos(a) * r;
+      const z = zone.centerXZ[1] + Math.sin(a) * r;
+      return new THREE.Vector3(x, Math.max(0.45, getTerrainHeight(x, z)) + yMin + Math.random() * ySpan, z);
+    };
+
     if (id === 'merah') {
-      const pool = [...this.env.porchFlowerPerches, ...this.env.flowerPerches];
-      if (pool.length > 0) {
-        const p = pool[Math.floor(Math.random() * pool.length)];
-        return new THREE.Vector3(p.x, p.y + 0.16, p.z);
+      if (Math.random() < 0.65) {
+        const pool = [...this.env.porchFlowerPerches, ...this.env.flowerPerches];
+        if (pool.length > 0) {
+          const p = pool[Math.floor(Math.random() * pool.length)];
+          return new THREE.Vector3(p.x, p.y + 0.16, p.z);
+        }
       }
+      return sampleZone(zones.teras_bunga, 0.45, 0.55);
     }
     if (id === 'biru' || id === 'pelangi') {
+      const z = zones.jembatan_empang;
       const a = Math.random() * Math.PI * 2;
-      const r = POND_RADIUS - 0.8 + Math.random() * 1.1;
+      const r = Math.sqrt(Math.random()) * z.radius;
       return new THREE.Vector3(
-        POND_CENTER.x + Math.cos(a) * r,
-        id === 'pelangi' ? 0.95 : 0.72,
-        POND_CENTER.z + Math.sin(a) * r,
+        z.centerXZ[0] + Math.cos(a) * r,
+        id === 'pelangi' ? 0.92 : 0.68,
+        z.centerXZ[1] + Math.sin(a) * r,
       );
     }
     if (id === 'hijau') {
-      const pool = [...this.env.bananaGroveCenters, ...this.env.reedCenters];
-      if (pool.length > 0) {
-        const rc = pool[Math.floor(Math.random() * pool.length)];
-        const a = Math.random() * Math.PI * 2;
-        const r = Math.random() * 1.9;
-        return new THREE.Vector3(rc.x + Math.cos(a) * r, 0.95, rc.y + Math.sin(a) * r);
+      if (Math.random() < 0.55) {
+        const pool = [...this.env.bananaGroveCenters, ...this.env.reedCenters];
+        if (pool.length > 0) {
+          const rc = pool[Math.floor(Math.random() * pool.length)];
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.random() * 1.9;
+          return new THREE.Vector3(rc.x + Math.cos(a) * r, 0.92, rc.y + Math.sin(a) * r);
+        }
       }
+      return sampleZone(zones.teras_bunga, 0.5, 0.5);
     }
     if (id === 'kuning') {
-      if (Math.random() < 0.5) {
-        const cl = this.env.clotheslinePos;
-        return new THREE.Vector3(cl.x + (Math.random() - 0.5) * 3.2, 1.15, cl.z + (Math.random() - 0.5) * 3.2);
-      }
-      return new THREE.Vector3(
-        TREE_POS.x - 1.8 + (Math.random() - 0.5) * 3.6,
-        1.1 + Math.random() * 0.45,
-        TREE_POS.z + (Math.random() - 0.5) * 3.6,
-      );
+      return sampleZone(zones.jemuran_nangka, 0.75, 0.55);
     }
     if (id === 'ungu') {
-      return Math.random() < 0.5
-        ? new THREE.Vector3(5.0 + Math.random() * 6.5, 1.05, -8.5 + Math.random() * 7.5)
-        : new THREE.Vector3(-9.0 + Math.random() * 4.5, 1.05, -9.5 + Math.random() * 6.5);
+      return sampleZone(zones.kebun_pisang, 0.85, 0.55);
     }
-    return new THREE.Vector3(-4 + Math.random() * 12, 1.05, -4 + Math.random() * 10);
+    return sampleZone(zones.jemuran_nangka, 0.7, 0.4);
   }
 
   public getActiveCount(): number {
@@ -612,13 +627,14 @@ export class DragonflyManager {
         d.zigPhase += dt * (d.species.id === 'kuning' ? 6.5 : 2.6);
 
         if (d.species.id === 'biru' || d.species.id === 'pelangi') {
+          const z = habitatAnchors.zones.jembatan_empang;
           const orbitSpeed = d.species.id === 'pelangi' ? 0.92 : 0.68;
           const a = elapsedTime * orbitSpeed + d.zigPhase * 0.1;
-          const r = POND_RADIUS - 0.85 + Math.sin(elapsedTime * 1.4 + d.zigPhase) * 0.85;
+          const r = z.radius * 0.72 + Math.sin(elapsedTime * 1.4 + d.zigPhase) * 1.35;
           d.targetPos.set(
-            POND_CENTER.x + Math.cos(a) * r,
+            z.centerXZ[0] + Math.cos(a) * r,
             (windActive ? 0.56 : 0.74) + Math.sin(elapsedTime * 2.5 + d.zigPhase) * 0.22,
-            POND_CENTER.z + Math.sin(a) * r,
+            z.centerXZ[1] + Math.sin(a) * r,
           );
           if (d.position.y < 0.62 && Math.random() < dt * 1.2) {
             onSkimPond?.(d.position.x, d.position.z);

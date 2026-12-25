@@ -1,0 +1,36 @@
+{
+  "keyframes": [
+    {
+      "hour": 16.0,
+      "phase": "Sore Cerah",
+      "sunColor": "#ffd99c",
+      "sunIntensity": 2.4,
+      "fogColor": "#d9b48a",
+      "porchLights": false
+    },
+    {
+      "hour": 17.0,
+      "phase": "Golden Hour",
+      "sunColor": "#ff9f4d",
+      "sunIntensity": 1.9,
+      "fogColor": "#c4845a",
+      "porchLights": false
+    },
+    {
+      "hour": 17.5,
+      "phase": "Menjelang Magrib",
+      "sunColor": "#e06d44",
+      "sunIntensity": 1.2,
+      "fogColor": "#7a4c5e",
+      "porchLights": true
+    },
+    {
+      "hour": 18.0,
+      "phase": "Azan Magrib",
+      "sunColor": "#7e4b8a",
+      "sunIntensity": 0.55,
+      "fogColor": "#33223d",
+      "porchLights": true
+    }
+  ]
+}

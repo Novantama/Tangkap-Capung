@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { POND_CENTER, WORLD_RADIUS } from './types';
+import { assetUrl } from './WebGLPreflight';
 
 /**
  * Zero-Allocation, NaN-Safe HDR VFX System:
@@ -38,13 +39,21 @@ export class VfxSystem {
       return (seed - 1) / 2147483646;
     };
 
-    // 1. Floating Golden Pollen Motes
-    const pollenGeo = new THREE.SphereGeometry(0.022, 5, 4);
+    const loader = new THREE.TextureLoader();
+    const sapGlowTex = loader.load(assetUrl('assets/mega/vfx/tetes_getah_emas.png'));
+    sapGlowTex.colorSpace = THREE.SRGBColorSpace;
+    const fireflyTex = loader.load(assetUrl('assets/mega/vfx/partikel_kunang_sore.png'));
+    fireflyTex.colorSpace = THREE.SRGBColorSpace;
+
+    // 1. Floating Golden Pollen / Amber Glow Motes (`vfx_getah_emas_glow.png`)
+    const pollenGeo = new THREE.PlaneGeometry(0.14, 0.14);
     const pollenMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.45, 1.18, 0.65),
+      map: sapGlowTex,
+      color: new THREE.Color(1.45, 1.18, 0.68),
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.58,
       depthWrite: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       toneMapped: false,
     });
@@ -64,13 +73,15 @@ export class VfxSystem {
     }
     this.group.add(this.pollenInst);
 
-    // 2. Bioluminescent Dusk Fireflies (glow HDR > 1.8 for selective mipmap bloom)
-    const ffGeo = new THREE.SphereGeometry(0.042, 6, 5);
+    // 2. Bioluminescent Dusk Fireflies (`vfx_kunang_sore.png`, HDR > 1.8 for selective bloom)
+    const ffGeo = new THREE.PlaneGeometry(0.24, 0.24);
     this.fireflyMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.65, 2.15, 0.52),
+      map: fireflyTex,
+      color: new THREE.Color(1.65, 2.15, 0.58),
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       toneMapped: false,
     });

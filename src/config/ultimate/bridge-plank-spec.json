@@ -1,0 +1,20 @@
+{
+  "plankAlbedo": "assets/ultimate/surfaces/08_jembatan_papan_kayu.jpg",
+  "plankNormal": "assets/ultimate/pbr/08_jembatan_papan_kayu_normal.jpg",
+  "plankRoughness": "assets/ultimate/pbr/08_jembatan_papan_kayu_roughness.jpg",
+  "plankAO": "assets/ultimate/pbr/08_jembatan_papan_kayu_ao.jpg",
+  "eavesWoodAlbedo": "assets/ultimate/surfaces/07_atap_kayu_lisplang_ukir.jpg",
+  "startXZ": [
+    -1.2,
+    -1.2
+  ],
+  "endXZ": [
+    0.8,
+    12.6
+  ],
+  "widthMeters": 1.75,
+  "archHeightMeters": 0.42,
+  "plankCount": 26,
+  "plankGapMeters": 0.035,
+  "supportPostPairs": 5
+}

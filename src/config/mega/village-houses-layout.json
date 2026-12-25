@@ -1,0 +1,111 @@
+{
+  "description": "Tata letak 7 rumah warga kampung 90-an, pos ronda, dan warung sebagai batas alami (pengganti pagar arena melingkar)",
+  "roofTileAlbedo": "assets/mega/hero/05_atap_genteng_tanah_liat.jpg",
+  "roofTileNormal": "assets/mega/pbr/05_atap_genteng_tanah_liat_normal.jpg",
+  "roofEavesWood": "assets/mega/materials/kayu_kaso_atap.jpg",
+  "porchLightAutoOnHour": 17.5,
+  "buildings": [
+    {
+      "id": "rumah_01",
+      "role": "rumah_warga",
+      "posXZ": [
+        -18,
+        -16
+      ],
+      "yawDeg": 18,
+      "facade": "assets/mega/hero/02_rumah_krem_facade.jpg",
+      "roofType": "limasan",
+      "decal": "assets/mega/decals/nomor_rumah_01.svg"
+    },
+    {
+      "id": "rumah_02",
+      "role": "rumah_warga",
+      "posXZ": [
+        -6,
+        -19
+      ],
+      "yawDeg": 4,
+      "facade": "assets/mega/hero/03_rumah_hijau_kayu_facade.jpg",
+      "roofType": "pelana",
+      "decal": "assets/mega/decals/nomor_rumah_02.svg"
+    },
+    {
+      "id": "warung_siti",
+      "role": "warung",
+      "posXZ": [
+        7,
+        -18
+      ],
+      "yawDeg": -10,
+      "facade": "assets/mega/hero/04_warung_bilik_bambu.jpg",
+      "roofType": "pelana_seng",
+      "decal": "assets/mega/decals/papan_warung_bu_siti.svg"
+    },
+    {
+      "id": "pos_ronda",
+      "role": "pos_ronda",
+      "posXZ": [
+        17,
+        -12
+      ],
+      "yawDeg": -38,
+      "facade": "assets/mega/hero/04_warung_bilik_bambu.jpg",
+      "roofType": "limasan_kayu",
+      "decal": "assets/mega/decals/papan_pos_ronda.svg"
+    },
+    {
+      "id": "rumah_04",
+      "role": "rumah_warga",
+      "posXZ": [
+        -23,
+        -4
+      ],
+      "yawDeg": 78,
+      "facade": "assets/mega/hero/03_rumah_hijau_kayu_facade.jpg",
+      "roofType": "limasan",
+      "decal": "assets/mega/decals/nomor_rumah_04.svg"
+    },
+    {
+      "id": "rumah_05",
+      "role": "rumah_warga",
+      "posXZ": [
+        -22,
+        9
+      ],
+      "yawDeg": 102,
+      "facade": "assets/mega/hero/02_rumah_krem_facade.jpg",
+      "roofType": "pelana",
+      "decal": "assets/mega/decals/nomor_rumah_05.svg"
+    },
+    {
+      "id": "musholla_bg",
+      "role": "musholla_background",
+      "posXZ": [
+        12,
+        -34
+      ],
+      "yawDeg": -12,
+      "facade": "assets/mega/hero/02_rumah_krem_facade.jpg",
+      "roofType": "tajug_tumpang",
+      "decal": "assets/mega/decals/papan_rt04_rw02.svg"
+    }
+  ],
+  "gangOpeningsXZ": [
+    {
+      "name": "Gang Melati Utara",
+      "posXZ": [
+        0.5,
+        -19
+      ],
+      "decal": "assets/mega/decals/papan_gang_melati.svg"
+    },
+    {
+      "name": "Gang Barat",
+      "posXZ": [
+        -22.5,
+        2.5
+      ],
+      "decal": "assets/mega/decals/papan_rt04_rw02.svg"
+    }
+  ]
+}

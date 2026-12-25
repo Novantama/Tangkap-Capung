@@ -354,7 +354,7 @@ export class GameEngine {
   private resetRoundState(): void {
     this.session.resetRound();
     this.cameraCtrl.reset();
-    this.player.position.set(0, this.world.env.getWalkableHeight(0, 2.2), 2.2);
+    this.player.position.set(-1.2, this.world.env.getWalkableHeight(-1.2, -4.6), -4.6);
     this.player.sapCharges = MAX_SAP_CHARGES;
     this.player.setFocusMode(false);
     this.world.resetRound();

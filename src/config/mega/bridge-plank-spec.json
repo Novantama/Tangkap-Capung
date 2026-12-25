@@ -1,0 +1,27 @@
+{
+  "description": "Spesifikasi jembatan kayu empang berpapan-papan nyata dengan celah, tiang pancang air, dan tekstur PBR kayu lapuk",
+  "plankAlbedo": "assets/mega/hero/06_jembatan_papan_kayu.jpg",
+  "plankNormal": "assets/mega/pbr/06_jembatan_papan_kayu_normal.jpg",
+  "plankRoughness": "assets/mega/pbr/06_jembatan_papan_kayu_roughness.jpg",
+  "postTexture": "assets/mega/materials/kayu_tiang_jati.jpg",
+  "startXZ": [
+    -1.2,
+    -1.2
+  ],
+  "endXZ": [
+    0.8,
+    12.6
+  ],
+  "widthMeters": 1.75,
+  "archHeightMeters": 0.42,
+  "plankCount": 26,
+  "plankGapMeters": 0.035,
+  "plankHeightJitter": 0.015,
+  "plankYawJitterRad": 0.02,
+  "supportPostPairs": 5,
+  "handrailSides": [
+    "left",
+    "right"
+  ],
+  "handrailHeightMeters": 0.88
+}

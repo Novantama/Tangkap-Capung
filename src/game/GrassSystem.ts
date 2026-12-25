@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { getPathClearance, getTerrainHeight } from './Environment';
 import { loadCutoutBotanicalTexture } from './NanoBananaTextures';
-import { POND_CENTER, POND_RADIUS, TREE_POS } from './types';
+import { ORGANIC_POND_POINTS, signedDistToOrganicPond } from './OrganicPondSpec';
+import { TREE_POS } from './types';
 import { assetUrl } from './WebGLPreflight';
 
 const MAX_TUFTS = 4200;
@@ -147,14 +148,14 @@ export class GrassSystem {
           vec3 V = normalize(cameraPosition - vWorldPos + vec3(1e-5));
           vec3 N = normalize(vNormalW + vec3(1e-5));
 
-          vec3 baseCol = tex.rgb * vColor;
-          float rootAO = mix(0.46, 1.0, smoothstep(0.0, 0.38, vUv.y));
-          float ndl = clamp((dot(N, L) + 0.65) / 1.65, 0.0, 1.0);
-          float skyFill = mix(0.38, 0.62, vUv.y);
-          float sss = pow(max(0.0001, dot(V, -L)), 2.6) * vUv.y * 0.55;
-          float gustHighlight = vGust * vUv.y * 0.1;
+          vec3 baseCol = tex.rgb * vColor * 1.18;
+          float rootAO = mix(0.62, 1.0, smoothstep(0.0, 0.38, vUv.y));
+          float ndl = clamp((dot(N, L) + 0.72) / 1.72, 0.0, 1.0);
+          float skyFill = mix(0.58, 0.88, vUv.y);
+          float sss = pow(max(0.0001, dot(V, -L)), 2.4) * vUv.y * 0.58;
+          float gustHighlight = vGust * vUv.y * 0.12;
 
-          vec3 col = baseCol * rootAO * (skyFill + uSunColor * ndl * 0.78);
+          vec3 col = baseCol * rootAO * (skyFill + uSunColor * ndl * 0.85);
           col += baseCol * uSunColor * (sss + gustHighlight) * (1.0 - uDayProgress * 0.45);
 
           float camDist = length(cameraPosition - vWorldPos);
@@ -197,36 +198,38 @@ export class GrassSystem {
       clusters.push({ x: rc.x, z: rc.y, radius: 2.1, isReed: true, count: 160 });
     }
 
-    // 2. Dense clusters around southern pond rim (skip wooden pier entrance on west edge)
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const r = POND_RADIUS + 0.6 + rand() * 1.4;
-      const cx = POND_CENTER.x + Math.cos(a) * r;
-      const cz = POND_CENTER.z + Math.sin(a) * r;
-      if (Math.abs(cz - (POND_CENTER.z - 0.6)) < 1.5 && cx < POND_CENTER.x) continue;
-      if (getPathClearance(cx, cz) > 0.35) continue;
+    // 2. Dense natural clusters hugging the organic pond contour shoreline (zero circular scatter!)
+    for (let i = 0; i < ORGANIC_POND_POINTS.length; i += 3) {
+      const [px, pz] = ORGANIC_POND_POINTS[i];
+      const eps = 0.35;
+      const gx = signedDistToOrganicPond(px + eps, pz) - signedDistToOrganicPond(px - eps, pz);
+      const gz = signedDistToOrganicPond(px, pz + eps) - signedDistToOrganicPond(px, pz - eps);
+      const gl = Math.max(0.01, Math.hypot(gx, gz));
+      const offset = 0.85 + rand() * 1.45;
+      const cx = px + (gx / gl) * offset;
+      const cz = pz + (gz / gl) * offset;
+      if (getPathClearance(cx, cz) > 0.32) continue;
       clusters.push({ x: cx, z: cz, radius: 1.35 + rand() * 0.55, isReed: false, count: 28 });
     }
 
-    // 3. Thick clumps along East garden, banana grove & around jackfruit tree
+    // 3. Thick clumps along East banana garden & around jackfruit tree
     for (let i = 0; i < 42; i++) {
-      const cx = 6.2 + rand() * 9.5;
-      const cz = -9.5 + rand() * 18.5;
-      if (Math.hypot(cx - POND_CENTER.x, cz - POND_CENTER.z) < POND_RADIUS + 0.5) continue;
-      if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 1.8) continue;
+      const cx = 10.5 + rand() * 8.5;
+      const cz = -10.5 + rand() * 23.0;
+      if (signedDistToOrganicPond(cx, cz) < 0.65) continue;
+      if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 1.9) continue;
       if (getPathClearance(cx, cz) > 0.3) continue;
       clusters.push({ x: cx, z: cz, radius: 1.15 + rand() * 0.85, isReed: false, count: 24 });
     }
 
-    // 4. Natural meadow patches in corners & edging swept kampung paths (NEVER inside paths or houses!)
-    for (let i = 0; i < 95; i++) {
-      const cx = -11.0 + rand() * 26.0;
-      const cz = -10.5 + rand() * 26.0;
-      if (Math.hypot(cx - POND_CENTER.x, cz - POND_CENTER.z) < POND_RADIUS + 0.55) continue;
-      if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 1.9) continue;
-      if (getPathClearance(cx, cz) > 0.22) continue;
-      if (cx < -9.2 && cz > -13.0 && cz < 12.0) continue; // Keep front of western houses tidy
-      if (cz < -9.2 && cx > -6.0 && cx < 11.0) continue;  // Keep front of northern houses tidy
+    // 4. Natural meadow patches edging swept kampung paths (NEVER inside pond, paths, or houses!)
+    for (let i = 0; i < 88; i++) {
+      const cx = -18.0 + rand() * 36.0;
+      const cz = -14.5 + rand() * 29.0;
+      if (signedDistToOrganicPond(cx, cz) < 0.7) continue;
+      if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 2.0) continue;
+      if (getPathClearance(cx, cz) > 0.24) continue;
+      if (cz < -13.5) continue;
       clusters.push({ x: cx, z: cz, radius: 0.9 + rand() * 1.1, isReed: false, count: 22 });
     }
 
@@ -239,7 +242,7 @@ export class GrassSystem {
         const x = cl.x + Math.cos(a) * r;
         const z = cl.z + Math.sin(a) * r;
         if (getPathClearance(x, z) > 0.38) continue;
-        if (Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z) < POND_RADIUS + 0.35) continue;
+        if (signedDistToOrganicPond(x, z) < 0.42) continue;
 
         const y = getTerrainHeight(x, z);
         dummy.position.set(x, y - 0.05, z);

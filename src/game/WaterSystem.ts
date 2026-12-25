@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { POND_CENTER, POND_RADIUS } from './types';
+import {
+  ORGANIC_POND_CENTROID,
+  ORGANIC_POND_POINTS,
+  ORGANIC_POND_WATER_Y,
+  signedDistToOrganicPond,
+} from './OrganicPondSpec';
+import { assetUrl } from './WebGLPreflight';
 
 /**
  * GTA VI / UE5-inspired Pond Water System:
@@ -17,7 +23,7 @@ export class WaterSystem {
   private readonly reflectCam = new THREE.PerspectiveCamera();
   private readonly clipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.01);
   private readonly texMatrix = new THREE.Matrix4();
-  private readonly waterY = 0.0;
+  private readonly waterY = ORGANIC_POND_WATER_Y;
 
   private readonly ripples: THREE.Vector4[] = [
     new THREE.Vector4(0, 0, -10, 0),
@@ -36,6 +42,7 @@ export class WaterSystem {
     uHasReflection: { value: number };
     uTexMatrix: { value: THREE.Matrix4 };
     uRipples: { value: THREE.Vector4[] };
+    uWaterNormalMap: { value: THREE.Texture };
   };
 
   private planarEnabled = false;
@@ -49,6 +56,11 @@ export class WaterSystem {
       depthBuffer: true,
     });
 
+    const waterNorTex = new THREE.TextureLoader().load(assetUrl('assets/mega/materials/air_empang_normal.jpg'));
+    waterNorTex.colorSpace = THREE.NoColorSpace;
+    waterNorTex.wrapS = THREE.RepeatWrapping;
+    waterNorTex.wrapT = THREE.RepeatWrapping;
+
     this.uniforms = {
       uTime: { value: 0 },
       uSkyColor: { value: new THREE.Color(0xffb56b) },
@@ -58,21 +70,52 @@ export class WaterSystem {
       uHasReflection: { value: 1.0 },
       uTexMatrix: { value: this.texMatrix },
       uRipples: { value: this.ripples },
+      uWaterNormalMap: { value: waterNorTex },
     };
 
-    const geo = new THREE.CircleGeometry(POND_RADIUS + 0.55, 64);
+    // Build true organic asymmetric pond geometry from `pond-organic-contour.json` (expanded +0.65m under muddy bank)
+    const shape = new THREE.Shape();
+    ORGANIC_POND_POINTS.forEach(([px, pz], idx) => {
+      const dx = px - ORGANIC_POND_CENTROID.x;
+      const dz = pz - ORGANIC_POND_CENTROID.y;
+      const len = Math.max(0.01, Math.hypot(dx, dz));
+      const ex = px + (dx / len) * 0.65;
+      const ez = pz + (dz / len) * 0.65;
+      // RotateX(-PI/2) maps (shapeX, shapeY, 0) -> (shapeX, 0, -shapeY), so shapeY = -ez!
+      if (idx === 0) shape.moveTo(ex, -ez);
+      else shape.lineTo(ex, -ez);
+    });
+    shape.closePath();
+
+    const geo = new THREE.ShapeGeometry(shape, 1);
     geo.rotateX(-Math.PI / 2);
+
+    // Precompute smooth organic shoreline factor (0 = deep center, 1 = shoreline) per vertex!
+    const posAttr = geo.attributes.position as THREE.BufferAttribute;
+    const shoreAttr = new Float32Array(posAttr.count);
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vz = posAttr.getZ(i);
+      const sd = signedDistToOrganicPond(vx, vz);
+      // sd is negative inside water (~-5m at center) -> 0 at shoreline -> +0.65 at expanded outer edge
+      shoreAttr[i] = THREE.MathUtils.clamp(1.0 + sd / 3.8, 0.0, 1.0);
+    }
+    geo.setAttribute('aShore', new THREE.BufferAttribute(shoreAttr, 1));
 
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       transparent: true,
+      side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
+        attribute float aShore;
         uniform mat4 uTexMatrix;
         varying vec2 vUv;
         varying vec3 vWorldPos;
         varying vec4 vReflUv;
+        varying float vShore;
         void main() {
           vUv = uv;
+          vShore = aShore;
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vWorldPos = wp.xyz;
           vReflUv = uTexMatrix * wp;
@@ -87,10 +130,12 @@ export class WaterSystem {
         uniform sampler2D uReflectMap;
         uniform float uHasReflection;
         uniform vec4 uRipples[4];
+        uniform sampler2D uWaterNormalMap;
 
         varying vec2 vUv;
         varying vec3 vWorldPos;
         varying vec4 vReflUv;
+        varying float vShore;
 
         float waveHeight(vec2 p, float t) {
           float h = 0.0;
@@ -119,7 +164,13 @@ export class WaterSystem {
           float hR = waveHeight(p + vec2(eps, 0.0), uTime);
           float hD = waveHeight(p - vec2(0.0, eps), uTime);
           float hU = waveHeight(p + vec2(0.0, eps), uTime);
-          vec3 N = normalize(vec3((hL - hR) * 6.5, 1.0, (hD - hU) * 6.5));
+          vec3 waveN = normalize(vec3((hL - hR) * 6.5, 1.0, (hD - hU) * 6.5));
+          vec2 nUv1 = p * 0.24 + vec2(uTime * 0.032, -uTime * 0.022);
+          vec2 nUv2 = p * 0.37 + vec2(-uTime * 0.026, uTime * 0.028);
+          vec3 mapN1 = texture2D(uWaterNormalMap, nUv1).rgb * 2.0 - 1.0;
+          vec3 mapN2 = texture2D(uWaterNormalMap, nUv2).rgb * 2.0 - 1.0;
+          vec3 microN = normalize(vec3((mapN1.x + mapN2.x) * 0.16, 1.0, (mapN1.y + mapN2.y) * 0.16));
+          vec3 N = normalize(waveN + vec3(microN.x, 0.0, microN.z) * 0.55);
 
           vec3 V = normalize(cameraPosition - vWorldPos + vec3(1e-5));
           vec3 L = normalize(uSunDir + vec3(1e-5));
@@ -127,9 +178,10 @@ export class WaterSystem {
           // Schlick Fresnel for water (IOR 1.333 => F0 ~ 0.02)
           float fresnel = 0.02 + 0.98 * pow(max(0.0001, 1.0 - NdotV), 4.2);
 
-          // Radial pond depth approximation (0 center -> 1 shoreline)
-          float radial = clamp(length(vUv - 0.5) * 2.0, 0.0, 1.0);
-          float depth = clamp((1.0 - radial * radial) * 0.95, 0.02, 1.0);
+          // True organic shoreline depth computed per-fragment across the asymmetric basin (0 center -> 1 shoreline)
+          vec2 pondRel = (vWorldPos.xz - vec2(0.0, 6.2)) / vec2(9.4, 6.4);
+          float radial = clamp(length(pondRel) * 0.92 + sin(atan(pondRel.y, pondRel.x) * 3.0) * 0.06, 0.0, 1.0);
+          float depth = clamp((1.0 - radial * radial) * 0.95, 0.08, 1.0);
 
           // Animated golden-hour underwater caustics on shallow rim
           float c1 = abs(sin((p.x + N.x * 0.9) * 3.4 + uTime * 1.3) * cos((p.y + N.z * 0.9) * 3.1 - uTime * 1.1));
@@ -174,7 +226,7 @@ export class WaterSystem {
     });
 
     this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.position.set(POND_CENTER.x, this.waterY, POND_CENTER.z);
+    this.mesh.position.set(0, this.waterY, 0);
     this.mesh.renderOrder = 1;
   }
 

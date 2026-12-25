@@ -155,8 +155,8 @@ export class SkyDome {
     skyMesh.frustumCulled = false;
     this.group.add(skyMesh);
 
-    // 360° 1990s Indonesian Kampung Horizon Panorama Cylinder (open horizon + musholla + coconut palms!)
-    const panoTex = new THREE.TextureLoader().load(assetUrl('assets/kampung-horizon-pano-nb.jpg'));
+    // 360° 1990s Indonesian Kampung Horizon Panorama Cylinder (Photorealistic Ultimate Pack!)
+    const panoTex = new THREE.TextureLoader().load(assetUrl('assets/ultimate/surfaces/01_kampung_horizon_pano.jpg'));
     panoTex.colorSpace = THREE.SRGBColorSpace;
     panoTex.wrapS = THREE.RepeatWrapping;
     panoTex.wrapT = THREE.ClampToEdgeWrapping;

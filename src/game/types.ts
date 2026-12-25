@@ -226,10 +226,10 @@ export interface HudSnapshot {
   isNewRecord: boolean;
 }
 
-export const WORLD_RADIUS = 22;
-export const POND_CENTER = { x: 4.2, z: 9.2 };
-export const POND_RADIUS = 5.0;
-export const TREE_POS = { x: 9.2, z: -2.2 };
+export const WORLD_RADIUS = 24;
+export const POND_CENTER = { x: 0.0, z: 6.2 };
+export const POND_RADIUS = 8.4;
+export const TREE_POS = { x: 12.2, z: -5.8 };
 export const TREE_TRUNK_RADIUS = 1.15;
 export const MAX_SAP_CHARGES = 5;
 export const DAY_DURATION_SECONDS = 180; // 3 menit dari 16:00 hingga 18:00 Magrib

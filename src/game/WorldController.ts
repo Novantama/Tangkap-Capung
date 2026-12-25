@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import lightingTimeline from '../config/mega/lighting-magrib-timeline.json';
 import { AssetLoader, type AssetProgressCallback } from './AssetLoader';
 import type { AudioManager } from './AudioManager';
 import { DragonflyManager } from './DragonflyManager';
 import { Environment } from './Environment';
 import { GrassSystem } from './GrassSystem';
+import { signedDistToOrganicPond } from './OrganicPondSpec';
 import type { Player } from './Player';
 import type { QualityProfile } from './PostProcessingPipeline';
 import { SkyDome } from './SkyDome';
 import {
-  POND_CENTER,
-  POND_RADIUS,
   TREE_POS,
   TREE_TRUNK_RADIUS,
 } from './types';
@@ -50,10 +50,6 @@ export class WorldController {
   private readonly colSkyAfternoon = new THREE.Color(0x88c9e8);
   private readonly colSkySunset = new THREE.Color(0xf5924d);
   private readonly colSkyMagrib = new THREE.Color(0x3b2459);
-
-  private readonly colSunAfternoon = new THREE.Color(0xffe1a8);
-  private readonly colSunSunset = new THREE.Color(0xff8442);
-  private readonly colSunMagrib = new THREE.Color(0x9b6bcc);
 
   private readonly curSky = new THREE.Color();
   private readonly curSun = new THREE.Color();
@@ -168,7 +164,7 @@ export class WorldController {
   }
 
   public updateLighting(dayProgress: number, playerPos: THREE.Vector3, scene: THREE.Scene): void {
-    // Sunset descends across the OPEN western/southwestern horizon (over rice fields & pond)
+    // Sunset descends across the OPEN western/southwestern horizon
     const elev = THREE.MathUtils.lerp(22, 2.0, dayProgress);
     const azimuth = THREE.MathUtils.lerp(-1.05, -1.42, dayProgress);
     this.sunPos.set(Math.sin(azimuth) * 52, elev, -Math.cos(azimuth) * 52);
@@ -180,12 +176,29 @@ export class WorldController {
     );
     this.sunLight.target.position.copy(playerPos);
 
+    // Interpolate sun color, intensity & fog directly from `lighting-magrib-timeline.json` (16:00 -> 18:00)
+    const hour = 16.0 + dayProgress * 2.0;
+    const kfs = lightingTimeline.keyframes;
+    let k0 = kfs[0];
+    let k1 = kfs[kfs.length - 1];
+    for (let i = 0; i < kfs.length - 1; i++) {
+      if (hour >= kfs[i].hour && hour <= kfs[i + 1].hour) {
+        k0 = kfs[i];
+        k1 = kfs[i + 1];
+        break;
+      }
+    }
+    const span = Math.max(0.001, k1.hour - k0.hour);
+    const alpha = THREE.MathUtils.clamp((hour - k0.hour) / span, 0, 1);
+
+    this.curSun.set(k0.sunColor).lerp(new THREE.Color(k1.sunColor), alpha);
+    this.fog.color.set(k0.fogColor).lerp(new THREE.Color(k1.fogColor), alpha);
+    this.sunLight.intensity = THREE.MathUtils.lerp(k0.sunIntensity, k1.sunIntensity, alpha);
+
     if (dayProgress < 0.55) {
       const t = dayProgress / 0.55;
       this.curSky.copy(this.colSkyAfternoon).lerp(this.colSkySunset, t);
-      this.curSun.copy(this.colSunAfternoon).lerp(this.colSunSunset, t);
-      this.sunLight.intensity = THREE.MathUtils.lerp(2.05, 1.75, t);
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.72, t);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.95, 0.72, t);
       if (t > 0.6 && this.hdriPhase !== 1 && this.hdriTextures.sunset) {
         scene.environment = this.hdriTextures.sunset;
         this.hdriPhase = 1;
@@ -193,8 +206,6 @@ export class WorldController {
     } else {
       const t = (dayProgress - 0.55) / 0.45;
       this.curSky.copy(this.colSkySunset).lerp(this.colSkyMagrib, t);
-      this.curSun.copy(this.colSunSunset).lerp(this.colSunMagrib, t);
-      this.sunLight.intensity = THREE.MathUtils.lerp(1.75, 0.75, t);
       this.hemiLight.intensity = THREE.MathUtils.lerp(0.72, 0.42, t);
       if (t > 0.45 && this.hdriPhase !== 2 && this.hdriTextures.magrib) {
         scene.environment = this.hdriTextures.magrib;
@@ -203,9 +214,8 @@ export class WorldController {
     }
 
     this.sunLight.color.copy(this.curSun);
-    this.fog.color.copy(this.curSky).lerp(this.curSun, 0.35);
     this.hemiLight.color.copy(this.curSky).lerp(new THREE.Color(0xfff1d6), 0.35);
-    scene.environmentIntensity = THREE.MathUtils.lerp(0.75, 0.45, dayProgress);
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.78, 0.45, dayProgress);
   }
 
   public stepMenuWorld(
@@ -255,12 +265,9 @@ export class WorldController {
       this.windTimer = 28.0;
     }
 
-    const distPond = Math.hypot(
-      player.position.x - POND_CENTER.x,
-      player.position.z - POND_CENTER.z,
-    );
+    const pondSignedDist = signedDistToOrganicPond(player.position.x, player.position.z);
     if (
-      distPond < POND_RADIUS + 0.65 &&
+      pondSignedDist < 0.75 &&
       !this.env.isOverPier(player.position.x, player.position.z) &&
       player.speed > 0.4 &&
       elapsedTime - this.lastRippleTime > 0.35
@@ -348,18 +355,28 @@ export class WorldController {
       p.z = TREE_POS.z + (p.z - TREE_POS.z) * push;
     }
 
-    // 4. Southern lotus pond collision (except when standing on WoodenPier90s)
+    // 4. Organic asymmetric lotus pond collision (except when walking across the 26-plank wooden bridge!)
     const onPier = this.env.isOverPier(p.x, p.z);
     if (!onPier) {
-      const dPond = Math.hypot(p.x - POND_CENTER.x, p.z - POND_CENTER.z);
-      if (dPond < POND_RADIUS - 0.5) {
+      const sd = signedDistToOrganicPond(p.x, p.z);
+      if (sd < -0.15) {
         if (this.env.isOverPier(prevX, prevZ)) {
           p.x = prevX;
           p.z = prevZ;
-        } else if (dPond > 0.001) {
-          const push = (POND_RADIUS - 0.5) / dPond;
-          p.x = POND_CENTER.x + (p.x - POND_CENTER.x) * push;
-          p.z = POND_CENTER.z + (p.z - POND_CENTER.z) * push;
+        } else {
+          // Push smoothly outward along local signed-distance gradient
+          const eps = 0.25;
+          const gx = signedDistToOrganicPond(p.x + eps, p.z) - signedDistToOrganicPond(p.x - eps, p.z);
+          const gz = signedDistToOrganicPond(p.x, p.z + eps) - signedDistToOrganicPond(p.x, p.z - eps);
+          const gLen = Math.hypot(gx, gz);
+          if (gLen > 0.001) {
+            const pushDist = -sd + 0.02;
+            p.x += (gx / gLen) * pushDist;
+            p.z += (gz / gLen) * pushDist;
+          } else {
+            p.x = prevX;
+            p.z = prevZ;
+          }
         }
       }
     }

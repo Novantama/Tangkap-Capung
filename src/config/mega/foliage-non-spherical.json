@@ -1,0 +1,73 @@
+{
+  "description": "Aturan penggantian seluruh semak/tanaman bulat (SphereGeometry/IcosahedronGeometry) menjadi billboard silang & rumpun asimetris natural",
+  "forbidSphericalFoliage": true,
+  "nearHousePlants": [
+    {
+      "asset": "assets/mega/hero/10_tanaman_hias_pekarangan_alpha.png",
+      "geometry": "crossed_planes_2",
+      "alphaTest": 0.45,
+      "scaleRange": [
+        0.85,
+        1.25
+      ]
+    },
+    {
+      "asset": "assets/mega/flora/bunga_soka_merah.svg",
+      "geometry": "crossed_planes_3",
+      "alphaTest": 0.4,
+      "scaleRange": [
+        0.7,
+        1.1
+      ]
+    },
+    {
+      "asset": "assets/mega/flora/bougenville_cabang.svg",
+      "geometry": "crossed_planes_2",
+      "alphaTest": 0.4,
+      "scaleRange": [
+        0.9,
+        1.4
+      ]
+    }
+  ],
+  "eastGardenBoundary": [
+    {
+      "asset": "assets/mega/hero/09_rumpun_pisang_alpha.png",
+      "geometry": "crossed_planes_2",
+      "alphaTest": 0.45,
+      "scaleRange": [
+        2.8,
+        4.2
+      ]
+    },
+    {
+      "asset": "assets/mega/flora/tunas_bambu.svg",
+      "geometry": "crossed_planes_3",
+      "alphaTest": 0.4,
+      "scaleRange": [
+        2.2,
+        3.8
+      ]
+    }
+  ],
+  "pondEdgeFlora": [
+    {
+      "asset": "assets/mega/hero/11_alang_alang_empang_alpha.png",
+      "geometry": "crossed_planes_2",
+      "alphaTest": 0.45,
+      "scaleRange": [
+        1.3,
+        2.2
+      ]
+    },
+    {
+      "asset": "assets/mega/flora/daun_talas_tepi_air.svg",
+      "geometry": "crossed_planes_2",
+      "alphaTest": 0.4,
+      "scaleRange": [
+        0.8,
+        1.3
+      ]
+    }
+  ]
+}

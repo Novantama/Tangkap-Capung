@@ -154,20 +154,22 @@ function setControlTab(device: 'keyboard' | 'touch' | 'gamepad'): void {
 function renderBook(): void {
   const save = getActiveSave();
   elBookGrid.innerHTML = '';
-  for (const sp of SPECIES_LIST) {
+  SPECIES_LIST.forEach((sp, idx) => {
     const entry = save.species[sp.id];
     const count = entry?.count ?? 0;
     const discovered = Boolean(entry?.discovered || count > 0);
+    const num = idx + 1;
+    const iconUrl = assetUrl(
+      discovered
+        ? `assets/ultimate/species/capung_color_${num}.svg`
+        : `assets/ultimate/species/capung_silhouette_${num}.svg`,
+    );
     const card = document.createElement('div');
     card.className = `species-card ${discovered ? '' : 'locked'}`;
     card.innerHTML = `
       <div class="species-head">
         <div style="display:flex;align-items:center;gap:8px;">
-          ${
-            discovered
-              ? `<span class="species-swatch" style="background:${sp.swatchCss};"></span>`
-              : `<img class="species-silhouette" src="${assetUrl(sp.silhouette)}" alt="Siluet ${sp.name}" />`
-          }
+          <img class="species-silhouette ${discovered ? 'discovered' : ''}" src="${iconUrl}" alt="${discovered ? sp.name : `Siluet ${sp.name}`}" />
           <span class="species-name">${discovered ? sp.name : 'Siluet Misterius'}</span>
         </div>
         <span class="species-count">${discovered ? `×${count}` : sp.rarityLabel}</span>
@@ -176,7 +178,7 @@ function renderBook(): void {
       <div class="species-desc">${discovered ? `${sp.note1997 || sp.behaviorDesc}${entry?.bestQuality ? ` • Terbaik: ${entry.bestQuality}` : ''}` : sp.clueText}</div>
     `;
     elBookGrid.appendChild(card);
-  }
+  });
 }
 
 function scheduleHintFade(): void {

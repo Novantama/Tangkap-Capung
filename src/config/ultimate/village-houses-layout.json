@@ -1,0 +1,95 @@
+{
+  "horizonPano": "assets/ultimate/surfaces/01_kampung_horizon_pano.jpg",
+  "roofAlbedo": "assets/ultimate/surfaces/06_atap_genteng_tanah_liat.jpg",
+  "roofNormal": "assets/ultimate/pbr/06_atap_genteng_tanah_liat_normal.jpg",
+  "roofEavesWood": "assets/ultimate/surfaces/07_atap_kayu_lisplang_ukir.jpg",
+  "foundationAlbedo": "assets/ultimate/surfaces/10_pondasi_batu_kali_lumut.jpg",
+  "porchTileAlbedo": "assets/ultimate/surfaces/12_tegel_kunci_90s.jpg",
+  "dirtPathAlbedo": "assets/ultimate/surfaces/11_jalan_tanah_kampung.jpg",
+  "buildings": [
+    {
+      "id": "rumah_01",
+      "posXZ": [
+        -18,
+        -16
+      ],
+      "yawDeg": 18,
+      "facade": "assets/ultimate/surfaces/02_rumah_krem_facade.jpg",
+      "roofType": "limasan"
+    },
+    {
+      "id": "rumah_02",
+      "posXZ": [
+        -6,
+        -19
+      ],
+      "yawDeg": 4,
+      "facade": "assets/ultimate/surfaces/03_rumah_hijau_kayu_facade.jpg",
+      "roofType": "pelana"
+    },
+    {
+      "id": "rumah_03",
+      "posXZ": [
+        -23,
+        -4
+      ],
+      "yawDeg": 78,
+      "facade": "assets/ultimate/surfaces/04_rumah_biru_nako_facade.jpg",
+      "roofType": "limasan"
+    },
+    {
+      "id": "warung_siti",
+      "posXZ": [
+        7,
+        -18
+      ],
+      "yawDeg": -10,
+      "facade": "assets/ultimate/surfaces/05_warung_bilik_bambu.jpg",
+      "roofType": "pelana"
+    },
+    {
+      "id": "rumah_05",
+      "posXZ": [
+        -22,
+        9
+      ],
+      "yawDeg": 102,
+      "facade": "assets/ultimate/surfaces/02_rumah_krem_facade.jpg",
+      "roofType": "pelana"
+    }
+  ],
+  "heroProps": [
+    {
+      "id": "pos_ronda",
+      "posXZ": [
+        16,
+        -12
+      ],
+      "sprite": "assets/ultimate/sprites/21_pos_ronda_kentongan_alpha.png"
+    },
+    {
+      "id": "sepeda_bmx",
+      "posXZ": [
+        -14.5,
+        -13.5
+      ],
+      "sprite": "assets/ultimate/sprites/22_sepeda_bmx_90s_alpha.png"
+    },
+    {
+      "id": "jemuran_90s",
+      "posXZ": [
+        11.5,
+        -13
+      ],
+      "sprite": "assets/ultimate/sprites/23_jemuran_baju_90s_alpha.png"
+    },
+    {
+      "id": "pagar_bambu_kebun",
+      "posXZ": [
+        18,
+        -4
+      ],
+      "sprite": "assets/ultimate/sprites/24_pagar_bambu_belah_alpha.png"
+    }
+  ]
+}

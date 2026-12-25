@@ -1,0 +1,48 @@
+{
+  "zones": {
+    "teras_bunga": {
+      "centerXZ": [
+        -12,
+        -13
+      ],
+      "radius": 5.5,
+      "preferredSpecies": [
+        "capung_merah",
+        "capung_rumput"
+      ]
+    },
+    "jemuran_nangka": {
+      "centerXZ": [
+        12,
+        -6
+      ],
+      "radius": 6.0,
+      "preferredSpecies": [
+        "capung_emas",
+        "capung_rumput"
+      ]
+    },
+    "jembatan_empang": {
+      "centerXZ": [
+        0,
+        5.5
+      ],
+      "radius": 5.5,
+      "preferredSpecies": [
+        "capung_jarum_biru",
+        "capung_senja"
+      ]
+    },
+    "kebun_pisang": {
+      "centerXZ": [
+        16,
+        4
+      ],
+      "radius": 6.5,
+      "preferredSpecies": [
+        "capung_hijau_raksasa",
+        "capung_emas"
+      ]
+    }
+  }
+}

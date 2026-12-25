@@ -2,12 +2,19 @@ import * as THREE from 'three';
 import type { LoadedAssetBundle } from './AssetLoader';
 import { KampungBuildings, type SolidBox } from './KampungBuildings';
 import { loadCutoutBotanicalTexture, loadHyperPBRTexture } from './NanoBananaTextures';
+import {
+  buildOrganicWoodenBridge,
+  ORGANIC_POND_CENTROID,
+  ORGANIC_POND_REED_ANCHORS,
+  ORGANIC_POND_STONE_ANCHORS,
+  ORGANIC_POND_WATER_Y,
+  projectOntoWoodenBridge,
+  signedDistToOrganicPond,
+} from './OrganicPondSpec';
 import { buildTropicalTrees3D, type TropicalTreesHandle } from './TropicalTrees3D';
 import { WaterSystem } from './WaterSystem';
 import { assetUrl } from './WebGLPreflight';
 import {
-  POND_CENTER,
-  POND_RADIUS,
   TREE_POS,
   TREE_TRUNK_RADIUS,
   type SpeciesDefinition,
@@ -52,71 +59,70 @@ function distToSegment(px: number, pz: number, ax: number, az: number, bx: numbe
 
 /**
  * Shared path/yard clearance (0 = wild grassy ground, 1 = swept dirt kampung path/courtyard).
- * Used identically by BOTH the terrain splat shader AND GrassSystem clustered scatter!
+ * Connects northern houses, Warung Bu Siti, Gang Melati, Pos Ronda, Jackfruit tree, and wooden bridge!
  */
 export function getPathClearance(x: number, z: number): number {
-  const dWarungToYard = distToSegment(x, z, -1.6, -7.8, 0.0, 2.2);
-  const dWarungToRonda = distToSegment(x, z, -1.6, -7.8, -7.5, -6.2);
-  const dGangUtara = distToSegment(x, z, -7.5, -6.2, -7.6, -14.2);
-  const dYardToNangka = distToSegment(x, z, 0.0, 2.2, TREE_POS.x - 1.2, TREE_POS.z + 0.6);
-  const dYardToPier = distToSegment(x, z, 0.0, 2.2, POND_CENTER.x - POND_RADIUS - 0.6, POND_CENTER.z - 0.6);
-  const dYardToWestAlley = distToSegment(x, z, 0.0, 2.2, -9.8, 1.5);
-  const dWestAlley = distToSegment(x, z, -9.8, 1.5, -12.6, 4.4);
-  const dYardToBench = distToSegment(x, z, 0.0, 2.2, -3.2, 3.4);
+  const dNorthRoad = distToSegment(x, z, -16.0, -12.8, 13.5, -12.2);
+  const dGangMelati = distToSegment(x, z, 0.5, -19.5, -0.6, -5.0);
+  const dYardToBridge = distToSegment(x, z, -1.2, -12.5, -1.2, -1.2);
+  const dYardToNangka = distToSegment(x, z, -1.2, -6.5, TREE_POS.x - 1.2, TREE_POS.z + 0.4);
+  const dNangkaToPos = distToSegment(x, z, TREE_POS.x, TREE_POS.z, 15.8, -11.4);
+  const dWestAlley = distToSegment(x, z, -19.0, 2.5, -11.8, -4.8);
+  const dWestToYard = distToSegment(x, z, -14.2, -11.5, -12.6, 8.8);
+  const dYardToBench = distToSegment(x, z, -1.2, -5.2, -5.2, -5.8);
 
   const minDist = Math.min(
-    dWarungToYard,
-    dWarungToRonda,
-    dGangUtara,
+    dNorthRoad,
+    dGangMelati,
+    dYardToBridge,
     dYardToNangka,
-    dYardToPier,
-    dYardToWestAlley,
+    dNangkaToPos,
     dWestAlley,
+    dWestToYard,
     dYardToBench,
   );
-  const pathVal = THREE.MathUtils.clamp(1.0 - (minDist - 0.85) / 1.45, 0.0, 1.0);
+  const pathVal = THREE.MathUtils.clamp(1.0 - (minDist - 1.05) / 1.55, 0.0, 1.0);
 
-  // Swept front courtyard around central spawn (0, 2.2) & in front of Warung (-1.8, -8.2)
-  const dCenterYard = Math.hypot(x - -0.6, z - 1.2);
-  const centerClear = THREE.MathUtils.clamp(1.0 - (dCenterYard - 2.0) / 2.2, 0.0, 1.0);
-  const dWarungYard = Math.hypot(x - -1.8, z - -7.8);
-  const warungClear = THREE.MathUtils.clamp(1.0 - (dWarungYard - 2.2) / 2.0, 0.0, 1.0);
+  // Swept central courtyard in front of bridge & houses
+  const dCenterYard = Math.hypot(x - -1.2, z - -5.5);
+  const centerClear = THREE.MathUtils.clamp(1.0 - (dCenterYard - 2.6) / 2.4, 0.0, 1.0);
+  const dWarungYard = Math.hypot(x - 6.8, z - -13.2);
+  const warungClear = THREE.MathUtils.clamp(1.0 - (dWarungYard - 2.4) / 2.0, 0.0, 1.0);
 
-  return Math.max(pathVal, centerClear * 0.92, warungClear * 0.95);
+  return Math.max(pathVal, centerClear * 0.94, warungClear * 0.95);
 }
 
 /**
- * Gentle open Indonesian kampung terrain contour — NO crater bowl rim!
- *  - North side rises softly (+1.3m max) behind neighbor roofs & Musholla.
- *  - South & Southwest slope gently open toward distant rice fields & sunset sky.
+ * Gentle open Indonesian kampung terrain contour with organic asymmetric pond basin!
  */
 export function getTerrainHeight(x: number, z: number): number {
-  const distPond = Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z);
+  const pondSignedDist = signedDistToOrganicPond(x, z);
   const distTree = Math.hypot(x - TREE_POS.x, z - TREE_POS.z);
 
   let h = fbm2D(x, z);
 
   // Gentle root mound under the Jackfruit Tree
-  if (distTree < 4.0) {
-    const t = 1 - distTree / 4.0;
+  if (distTree < 4.2) {
+    const t = 1 - distTree / 4.2;
     h += t * t * 0.22;
   }
 
-  // Sunken lotus pond basin on south-east side
-  if (distPond < POND_RADIUS + 2.2) {
-    const t = Math.max(0, 1 - distPond / (POND_RADIUS + 2.2));
-    h = THREE.MathUtils.lerp(h, -0.82, t * t);
+  // Organic asymmetric sunken lotus pond basin following `pond-organic-contour.json`
+  if (pondSignedDist < 2.2) {
+    const t = THREE.MathUtils.clamp((2.2 - pondSignedDist) / 4.4, 0, 1);
+    const smoothT = t * t * (3 - 2 * t);
+    h = THREE.MathUtils.lerp(h, -1.02, smoothT);
   }
 
-  // Very gentle rise ONLY behind northern/western background neighborhood
-  if (z < -16) {
-    const nz = Math.min(1, (-16 - z) / 28);
+  // Gentle rise ONLY behind distant northern neighborhood
+  if (z < -22) {
+    const nz = Math.min(1, (-22 - z) / 28);
     h += nz * nz * 1.35;
   }
 
-  // Open gentle slope downward toward southern rice fields & sunset horizon
-  if (z > 16) {
-    const sz = Math.min(1, (z - 16) / 30);
+  // Open gentle slope downward toward distant southern rice fields & sunset horizon
+  if (z > 18) {
+    const sz = Math.min(1, (z - 18) / 30);
     h -= sz * 0.75;
   }
 
@@ -181,10 +187,11 @@ export class Environment {
   public readonly bananaGroveCenters: THREE.Vector2[] = [];
   public readonly bushes: BushCollider[] = [];
   public readonly solidBoxes: SolidBox[] = [];
-  public readonly walkBounds: WalkBounds = { minX: -12.0, maxX: 14.0, minZ: -13.2, maxZ: 15.2 };
+  public readonly walkBounds: WalkBounds = { minX: -19.5, maxX: 19.5, minZ: -16.5, maxZ: 15.8 };
   public readonly clotheslinePos: THREE.Vector3;
 
   public pierZone: WalkablePierZone | null = null;
+  public bridgeBaseDeckY = 0.28;
   public readonly debugRefs: Record<string, THREE.Object3D> = {};
 
   private readonly sapRingMesh: THREE.Mesh;
@@ -196,7 +203,7 @@ export class Environment {
   private readonly tropicalTrees: TropicalTreesHandle;
   private jarCount = 0;
 
-  private readonly jarBenchPos = { x: -3.2, z: 3.4 };
+  private readonly jarBenchPos = { x: -5.2, z: -5.8 };
 
   constructor(supportsHalfFloat = true) {
     this.water = new WaterSystem(supportsHalfFloat);
@@ -205,17 +212,15 @@ export class Environment {
     this.porchFlowerPerches.push(...this.kampungBuildings.porchFlowerPerches);
     this.clotheslinePos = this.kampungBuildings.clotheslinePos;
 
-    this.reedCenters.push(
-      new THREE.Vector2(9.6, 11.4),
-      new THREE.Vector2(-1.4, 12.2),
-      new THREE.Vector2(11.6, 3.8),
-    );
+    for (const [rx, rz] of ORGANIC_POND_REED_ANCHORS) {
+      this.reedCenters.push(new THREE.Vector2(rx, rz));
+    }
 
     this.bananaGroveCenters.push(
-      new THREE.Vector2(13.2, -5.8),
-      new THREE.Vector2(13.8, -0.8),
-      new THREE.Vector2(13.4, 4.6),
-      new THREE.Vector2(11.8, -9.2),
+      new THREE.Vector2(16.0, -2.5),
+      new THREE.Vector2(16.4, 3.2),
+      new THREE.Vector2(15.6, 8.2),
+      new THREE.Vector2(14.0, 11.4),
     );
 
     this.buildSculptedSplatTerrain();
@@ -225,13 +230,12 @@ export class Environment {
     this.group.add(this.foliageRoot);
     this.group.add(this.jarInteriorGroup);
 
-    // 1 PointLight for Pos Ronda (Warung has the other PointLight in KampungBuildings -> 2 total!)
-    const prX = -7.8;
-    const prZ = -6.4;
-    this.posRondaBulbLight = new THREE.PointLight(0xffd275, 0.25, 11, 1.7);
-    this.posRondaBulbLight.position.set(prX, getTerrainHeight(prX, prZ) + 1.9, prZ);
+    // 1 PointLight for Pos Ronda (at [17, -12] per village-houses-layout.json; Warung has the other!)
+    const prX = 17.0;
+    const prZ = -12.0;
+    this.posRondaBulbLight = new THREE.PointLight(0xffd275, 0.25, 13, 1.7);
+    this.posRondaBulbLight.position.set(prX, getTerrainHeight(prX, prZ) + 2.35, prZ);
     this.group.add(this.posRondaBulbLight);
-    this.solidBoxes.push({ minX: prX - 1.35, maxX: prX + 1.35, minZ: prZ - 1.35, maxZ: prZ + 1.35 });
 
     // Subtle ground ring showing interactive sap-dip spot at Jackfruit Tree
     const ty = getTerrainHeight(TREE_POS.x, TREE_POS.z);
@@ -249,6 +253,11 @@ export class Environment {
 
     this.seedInitialPerches();
     this.buildSegmentedGardenFence();
+    const bridge = buildOrganicWoodenBridge(getTerrainHeight);
+    this.bridgeBaseDeckY = bridge.baseDeckY;
+    this.heroPropsRoot.add(bridge.group);
+    this.debugRefs.pier = bridge.group;
+    this.buildOrganicPondShoreReeds();
     this.tropicalTrees = buildTropicalTrees3D(getTerrainHeight);
     this.foliageRoot.add(this.tropicalTrees.group);
     this.buildUtilityWires();
@@ -256,28 +265,28 @@ export class Environment {
 
   private seedInitialPerches(): void {
     const padOffsets: [number, number][] = [
-      [-1.5, -1.2], [1.4, -1.6], [1.9, 1.1], [-0.4, 2.0],
-      [-2.1, 1.2], [0.4, -0.3], [2.6, -0.2], [-1.0, -2.3],
+      [-5.2, 4.2], [-3.4, 8.6], [3.6, 2.8], [5.8, 5.4],
+      [4.2, 9.2], [-4.8, 2.4], [6.4, 7.6], [-2.2, 10.4],
     ];
     for (const [ox, oz] of padOffsets) {
-      this.lotusPerches.push(new THREE.Vector3(POND_CENTER.x + ox, 0.24, POND_CENTER.z + oz));
+      this.lotusPerches.push(new THREE.Vector3(ox, ORGANIC_POND_WATER_Y + 0.24, oz));
     }
 
     const flowerClusters: [number, number][] = [
-      [-4.2, -3.2], [3.6, -5.8], [5.8, 1.6], [-5.2, 6.2],
-      [-2.0, 9.6], [9.8, 7.6], [1.2, -5.6], [-7.8, 2.8],
+      [-11.5, -11.2], [-8.8, -13.6], [4.2, -13.4], [9.8, -9.6],
+      [13.4, 2.2], [-13.8, -2.5], [-14.2, 7.4], [8.8, 12.8],
     ];
     for (const [fx, fz] of flowerClusters) {
       this.flowerPerches.push(new THREE.Vector3(fx, getTerrainHeight(fx, fz) + 0.28, fz));
     }
 
-    // Natural hedge & bush colliders concentrated along East garden & pond edges (NOT circular!)
+    // Natural hedge & bush colliders along East garden & distant corners
     const bushSpots: [number, number, number][] = [
-      [12.4, -3.8, 0.95],
-      [12.8, 2.2, 0.95],
-      [10.8, 7.2, 0.95],
-      [6.4, -8.2, 0.9],
-      [-8.4, 7.8, 0.9],
+      [14.8, -1.8, 0.95],
+      [14.6, 3.8, 0.95],
+      [12.4, 10.2, 0.95],
+      [11.2, -11.8, 0.9],
+      [-13.4, 10.8, 0.9],
     ];
     for (const [bx, bz, r] of bushSpots) {
       this.bushes.push({ x: bx, z: bz, radius: r });
@@ -285,8 +294,8 @@ export class Environment {
   }
 
   private buildSculptedSplatTerrain(): void {
-    const size = 128;
-    const terrainGeo = new THREE.PlaneGeometry(size, size, 128, 128);
+    const size = 136;
+    const terrainGeo = new THREE.PlaneGeometry(size, size, 136, 136);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const pos = terrainGeo.attributes.position;
@@ -298,14 +307,15 @@ export class Environment {
       const y = getTerrainHeight(x, z);
       pos.setY(i, y);
 
-      const dPond = Math.hypot(x - POND_CENTER.x, z - POND_CENTER.z);
+      const pondSd = signedDistToOrganicPond(x, z);
       const dTree = Math.hypot(x - TREE_POS.x, z - TREE_POS.z);
 
-      const wSoil = THREE.MathUtils.clamp(1.0 - (dTree - 1.1) / 3.2, 0.0, 1.0);
-      const wMud = THREE.MathUtils.clamp(1.0 - (dPond - (POND_RADIUS - 0.5)) / 2.4, 0.0, 1.0);
+      const wSoil = THREE.MathUtils.clamp(1.0 - (dTree - 1.1) / 3.4, 0.0, 1.0);
+      // 1.1m–2.4m organic mud & river-stone shoreline band following `pond-organic-contour.json`
+      const wMud = THREE.MathUtils.clamp(1.0 - (pondSd - 0.1) / 2.35, 0.0, 1.0);
       const wPath = getPathClearance(x, z);
 
-      splat[i * 3] = Math.min(1, wSoil + wPath * 0.92);
+      splat[i * 3] = Math.min(1, wSoil + wPath * 0.95);
       splat[i * 3 + 1] = wMud;
       splat[i * 3 + 2] = wPath;
     }
@@ -325,9 +335,9 @@ export class Environment {
     };
 
     const grassDiff = setupTex(assetUrl('assets/kampung-meadow-ground-nb.png'), true, 18);
-    const grassNor = setupTex('./assets/ph/terrain/aerial_grass_rock/aerial_grass_rock_nor_gl_1k.jpg', false, 18);
-    const soilDiff = setupTex(assetUrl('assets/kampung-dirt-path-nb.jpg'), true, 16);
-    const mudDiff = setupTex('./assets/ph/terrain/mud_forest/mud_forest_diff_1k.jpg', true, 14);
+    const grassNor = setupTex(assetUrl('assets/ultimate/pbr/11_jalan_tanah_kampung_normal.jpg'), false, 18);
+    const soilDiff = setupTex(assetUrl('assets/ultimate/surfaces/11_jalan_tanah_kampung.jpg'), true, 18);
+    const mudDiff = setupTex(assetUrl('assets/ultimate/surfaces/09_tepi_empang_lumpur_batu.jpg'), true, 16);
 
     const groundMat = new THREE.MeshStandardMaterial({
       map: grassDiff,
@@ -401,8 +411,7 @@ export class Environment {
 
     const mat = new THREE.MeshStandardMaterial({ map: bamMap, roughness: 0.80, color: 0xd9bf8c });
     const segments: { x1: number; z1: number; x2: number; z2: number; posts: number }[] = [
-      { x1: 14.3, z1: -8.2, x2: 14.3, z2: 1.8, posts: 6 },
-      { x1: 11.4, z1: 6.2, x2: 14.5, z2: 6.2, posts: 3 },
+      { x1: 18.2, z1: -6.5, x2: 18.2, z2: 6.5, posts: 7 },
     ];
 
     const postGeo = new THREE.CylinderGeometry(0.05, 0.062, 1.08, 6);
@@ -449,12 +458,122 @@ export class Environment {
     }
   }
 
+  /**
+   * Lush pond-edge reeds (`11_alang_alang_empang_alpha.png`) & waterside taro (`daun_talas_tepi_air.svg`)
+   * anchored cleanly at `pond-organic-contour.json` `reedClusterAnchorsXZ`.
+   */
+  private buildOrganicPondShoreReeds(): void {
+    const loader = new THREE.TextureLoader();
+    const makeCrossGeo = (w: number, h: number) => {
+      const pos: number[] = [];
+      const nrm: number[] = [];
+      const uv: number[] = [];
+      const idx: number[] = [];
+      const hw = w * 0.5;
+      [0, Math.PI / 2].forEach((ang, pIdx) => {
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const base = pIdx * 4;
+        pos.push(-hw * ca, 0, -hw * sa, hw * ca, 0, hw * sa, -hw * ca, h, -hw * sa, hw * ca, h, hw * sa);
+        nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+        uv.push(0, 0, 1, 0, 0, 1, 1, 1);
+        idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      return g;
+    };
+
+    const reedTex = loader.load(assetUrl('assets/ultimate/sprites/19_alang_alang_empang_alpha.png'));
+    reedTex.colorSpace = THREE.SRGBColorSpace;
+    const reedMat = new THREE.MeshStandardMaterial({
+      map: reedTex,
+      alphaTest: 0.44,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+    });
+    const reedInst = new THREE.InstancedMesh(makeCrossGeo(1.75, 1.9), reedMat, ORGANIC_POND_REED_ANCHORS.length * 3);
+    reedInst.castShadow = true;
+    reedInst.receiveShadow = true;
+
+    const taroTex = loader.load(assetUrl('assets/ultimate/sprites/18_semak_kembang_sepatu_melati_alpha.png'));
+    taroTex.colorSpace = THREE.SRGBColorSpace;
+    const taroMat = new THREE.MeshStandardMaterial({
+      map: taroTex,
+      alphaTest: 0.42,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.65,
+    });
+    const taroInst = new THREE.InstancedMesh(makeCrossGeo(1.2, 1.05), taroMat, ORGANIC_POND_REED_ANCHORS.length * 2);
+    taroInst.receiveShadow = true;
+
+    // Photorealistic floating lotus accents (`20_teratai_empang_alpha.png`) on water surface
+    const lotusTex = loader.load(assetUrl('assets/ultimate/sprites/20_teratai_empang_alpha.png'));
+    lotusTex.colorSpace = THREE.SRGBColorSpace;
+    const lotusGeo = new THREE.PlaneGeometry(1.05, 1.05);
+    lotusGeo.rotateX(-Math.PI / 2);
+    const lotusMat = new THREE.MeshStandardMaterial({
+      map: lotusTex,
+      alphaTest: 0.4,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.55,
+    });
+    const lotusInst = new THREE.InstancedMesh(lotusGeo, lotusMat, this.lotusPerches.length);
+    lotusInst.receiveShadow = true;
+    const lotusDummy = new THREE.Object3D();
+    this.lotusPerches.forEach((p, idx) => {
+      lotusDummy.position.set(p.x + 0.45, ORGANIC_POND_WATER_Y + 0.025, p.z + 0.35);
+      lotusDummy.rotation.set(0, idx * 1.35, 0);
+      lotusDummy.scale.setScalar(0.85 + (idx % 3) * 0.16);
+      lotusDummy.updateMatrix();
+      lotusInst.setMatrixAt(idx, lotusDummy.matrix);
+    });
+    lotusInst.instanceMatrix.needsUpdate = true;
+    this.foliageRoot.add(lotusInst);
+
+    const dummy = new THREE.Object3D();
+    let rIdx = 0;
+    let tIdx = 0;
+    ORGANIC_POND_REED_ANCHORS.forEach(([ax, az], ai) => {
+      for (let k = 0; k < 3; k++) {
+        const ang = ai * 1.1 + k * 2.1;
+        const rad = k === 0 ? 0 : 0.75 + (k % 2) * 0.45;
+        const rx = ax + Math.cos(ang) * rad;
+        const rz = az + Math.sin(ang) * rad;
+        dummy.position.set(rx, Math.max(ORGANIC_POND_WATER_Y - 0.15, getTerrainHeight(rx, rz) - 0.12), rz);
+        dummy.rotation.set(0, ang, (k - 1) * 0.04);
+        dummy.scale.setScalar(0.85 + (k % 3) * 0.18);
+        dummy.updateMatrix();
+        reedInst.setMatrixAt(rIdx++, dummy.matrix);
+      }
+      for (let k = 0; k < 2; k++) {
+        const ang = ai * 1.7 + k * 2.6 + 0.5;
+        const tx = ax + Math.cos(ang) * 0.95;
+        const tz = az + Math.sin(ang) * 0.95;
+        dummy.position.set(tx, Math.max(ORGANIC_POND_WATER_Y - 0.08, getTerrainHeight(tx, tz) - 0.08), tz);
+        dummy.rotation.set(0, ang, 0);
+        dummy.scale.setScalar(0.88 + k * 0.22);
+        dummy.updateMatrix();
+        taroInst.setMatrixAt(tIdx++, dummy.matrix);
+      }
+    });
+    reedInst.instanceMatrix.needsUpdate = true;
+    taroInst.instanceMatrix.needsUpdate = true;
+    this.foliageRoot.add(reedInst, taroInst);
+  }
+
   private buildUtilityWires(): void {
     const wireMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
     const poles = [
-      new THREE.Vector3(-8.2, getTerrainHeight(-8.2, -8.8) + 6.3, -8.8),
-      new THREE.Vector3(2.8, getTerrainHeight(2.8, -8.4) + 6.3, -8.4),
-      new THREE.Vector3(11.6, getTerrainHeight(11.6, -7.8) + 6.3, -7.8),
+      new THREE.Vector3(-12.2, getTerrainHeight(-12.2, -13.6) + 6.3, -13.6),
+      new THREE.Vector3(2.8, getTerrainHeight(2.8, -13.4) + 6.3, -13.4),
+      new THREE.Vector3(14.6, getTerrainHeight(14.6, -12.6) + 6.3, -12.6),
     ];
     for (let i = 0; i < poles.length - 1; i++) {
       const mid = poles[i].clone().lerp(poles[i + 1], 0.5);
@@ -556,48 +675,19 @@ export class Environment {
       const kit = bundle.kampung_90s_kit.scene;
       const getPart = (name: string) => kit.getObjectByName(name);
 
-      // A. WoodenPier90s — menjorok ke Empang Selatan
-      const pierSrc = getPart('WoodenPier90s');
-      if (pierSrc) {
-        const px = POND_CENTER.x - POND_RADIUS + 1.25;
-        const pz = POND_CENTER.z - 0.6;
-        const pier = placeExactModel(pierSrc, px, 0.22, pz, -Math.PI / 2, 1.0, false, true, true);
-        this.heroPropsRoot.add(pier);
-        this.debugRefs.pier = pier;
-
-        const pBox = new THREE.Box3().setFromObject(pier);
-        this.pierZone = {
-          minX: pBox.min.x + 0.05,
-          maxX: pBox.max.x - 0.05,
-          minZ: pBox.min.z + 0.05,
-          maxZ: pBox.max.z - 0.05,
-          surfaceY: 0.22,
-        };
-      }
-
-      // B. SandalJepitSwallow at pier entrance
+      // B. SandalJepitSwallow at northern wooden bridge entrance
       const sandalSrc = getPart('SandalJepitSwallow');
       if (sandalSrc) {
-        const sx = POND_CENTER.x - POND_RADIUS - 0.95;
-        const sz = POND_CENTER.z - 0.55;
-        this.heroPropsRoot.add(placeExactModel(sandalSrc, sx, getTerrainHeight(sx, sz), sz, 0.65, 1.0, true, true, true));
-      }
-
-      // C. PosRonda90s di sudut gang barat-utara
-      const posSrc = getPart('PosRonda90s');
-      if (posSrc) {
-        const rx = -7.8;
-        const rz = -6.4;
-        const posRonda = placeExactModel(posSrc, rx, getTerrainHeight(rx, rz), rz, 0.48, 1.0, true, true, true, 0.04);
-        this.heroPropsRoot.add(posRonda);
-        this.debugRefs.pos_ronda = posRonda;
+        const sx = -2.1;
+        const sz = -1.65;
+        this.heroPropsRoot.add(placeExactModel(sandalSrc, sx, getTerrainHeight(sx, sz), sz, 0.55, 1.0, true, true, true));
       }
 
       // D. SepedaBMX90s bersandar di samping Pos Ronda
       const bmxSrc = getPart('SepedaBMX90s');
       if (bmxSrc) {
-        const bx = -6.1;
-        const bz = -7.2;
+        const bx = 15.1;
+        const bz = -11.4;
         this.heroPropsRoot.add(placeExactModel(bmxSrc, bx, getTerrainHeight(bx, bz), bz, 1.15, 1.0, true, true, true));
       }
 
@@ -608,7 +698,7 @@ export class Environment {
         const bx = this.jarBenchPos.x;
         const bz = this.jarBenchPos.z;
         const by = getTerrainHeight(bx, bz);
-        this.heroPropsRoot.add(placeExactModel(benchSrc, bx, by, bz, 0.4, 1.0, true, true, true));
+        this.heroPropsRoot.add(placeExactModel(benchSrc, bx, by, bz, 0.32, 1.0, true, true, true));
         if (jarSrc) {
           this.heroPropsRoot.add(placeExactModel(jarSrc, bx + 0.18, by + 0.47, bz - 0.04, 0, 1.0, true, true, true));
         }
@@ -618,35 +708,35 @@ export class Environment {
       const poleSrc = getPart('TiangListrik90s');
       const kiteSrc = getPart('LayanganPutus');
       if (poleSrc) {
-        [[-8.2, -8.8], [2.8, -8.4], [11.6, -7.8]].forEach(([px, pz], idx) => {
+        [[-12.2, -13.6], [2.8, -13.4], [14.6, -12.6]].forEach(([px, pz], idx) => {
           this.heroPropsRoot.add(placeExactModel(poleSrc, px, getTerrainHeight(px, pz), pz, 0.15, 1.0, true, true, true, 0.15));
           if (kiteSrc && idx === 1) {
-            const kite = placeExactModel(kiteSrc, -2.5, getTerrainHeight(-2.5, -8.6) + 5.6, -8.6, 0.35, 1.15, false, false, false);
+            const kite = placeExactModel(kiteSrc, -4.5, getTerrainHeight(-4.5, -13.5) + 5.6, -13.5, 0.35, 1.15, false, false, false);
             this.heroPropsRoot.add(kite);
             this.hangingKites.push(kite);
           }
         });
       }
 
-      // G. Lotus pads & blossoms on southern pond surface
+      // G. Lotus pads & blossoms floating on organic pond water surface
       const padSrc = getPart('LotusPad');
       const blossomSrc = getPart('LotusBlossom');
       if (padSrc) {
         this.lotusPerches.forEach((p, idx) => {
-          this.heroPropsRoot.add(placeExactModel(padSrc, p.x, 0.012, p.z, idx * 1.4, 0.9 + (idx % 3) * 0.15, false, false, true));
+          this.heroPropsRoot.add(placeExactModel(padSrc, p.x, ORGANIC_POND_WATER_Y + 0.015, p.z, idx * 1.4, 0.95 + (idx % 3) * 0.16, false, false, true));
           if (blossomSrc && idx % 2 === 0) {
-            this.heroPropsRoot.add(placeExactModel(blossomSrc, p.x + 0.16, 0.025, p.z - 0.12, idx * 0.9, 1.0, false, true, true));
+            this.heroPropsRoot.add(placeExactModel(blossomSrc, p.x + 0.16, ORGANIC_POND_WATER_Y + 0.03, p.z - 0.12, idx * 0.9, 1.0, false, true, true));
           }
         });
       }
 
-      // H. Cattail reeds along southern pond rim
+      // H. Cattail reeds along organic pond reed clusters
       const reedSrc = getPart('CattailReed');
       if (reedSrc) {
         for (const rc of this.reedCenters) {
-          for (let i = 0; i < 8; i++) {
-            const a = (i / 8) * Math.PI * 2 + 0.3;
-            const r = 0.45 + (i % 3) * 0.48;
+          for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * Math.PI * 2 + 0.3;
+            const r = 0.45 + (i % 3) * 0.42;
             const rx = rc.x + Math.cos(a) * r;
             const rz = rc.y + Math.sin(a) * r;
             this.heroPropsRoot.add(placeExactModel(reedSrc, rx, getTerrainHeight(rx, rz), rz, a, 0.85 + (i % 3) * 0.16, true, true, true, 0.08));
@@ -655,24 +745,26 @@ export class Environment {
       }
     }
 
-    // 4. Mossy pond rocks
+    // 4. Asymmetric 3D river stones on `pond-organic-contour.json` `riverStoneAnchorsXZ`!
     if (bundle.rock_01 || bundle.rock_02) {
-      const rockCount = 14;
-      for (let i = 0; i < rockCount; i++) {
-        const a = (i / rockCount) * Math.PI * 2 + 0.18;
-        const rx = POND_CENTER.x + Math.cos(a) * (POND_RADIUS + 0.18 + (i % 2) * 0.2);
-        const rz = POND_CENTER.z + Math.sin(a) * (POND_RADIUS + 0.18 + (i % 2) * 0.2);
-        if (Math.abs(rz - (POND_CENTER.z - 0.6)) < 1.3 && rx < POND_CENTER.x) continue;
+      ORGANIC_POND_STONE_ANCHORS.forEach(([rx, rz], i) => {
         const src = i % 2 === 0 && bundle.rock_01 ? bundle.rock_01.scene : bundle.rock_02?.scene;
-        if (!src) continue;
-        this.heroPropsRoot.add(placeExactModel(src, rx, getTerrainHeight(rx, rz), rz, i * 1.15, 0.85 + (i % 3) * 0.18, true, false, true, 0.10));
-      }
+        if (!src) return;
+        this.heroPropsRoot.add(placeExactModel(src, rx, getTerrainHeight(rx, rz), rz, i * 1.25, 0.95 + (i % 3) * 0.22, true, false, true, 0.10));
+        // Secondary smaller companion stone for natural organic clustering
+        const src2 = i % 2 === 1 && bundle.rock_01 ? bundle.rock_01.scene : bundle.rock_02?.scene;
+        if (src2) {
+          const sx = rx + Math.cos(i * 2.1) * 0.72;
+          const sz = rz + Math.sin(i * 2.1) * 0.72;
+          this.heroPropsRoot.add(placeExactModel(src2, sx, getTerrainHeight(sx, sz), sz, i * 0.7, 0.62 + (i % 2) * 0.16, true, false, true, 0.08));
+        }
+      });
     }
 
     // 5. Poly Haven storytelling props
     if (bundle.tree_stump_01) {
-      const sx = TREE_POS.x - 2.3;
-      const sz = TREE_POS.z + 2.0;
+      const sx = TREE_POS.x - 2.4;
+      const sz = TREE_POS.z + 1.9;
       this.heroPropsRoot.add(placeExactModel(bundle.tree_stump_01.scene, sx, getTerrainHeight(sx, sz), sz, 0.8, 0.72, true, true, true, 0.08));
     }
     if (bundle.wooden_bucket_01) {
@@ -681,8 +773,8 @@ export class Environment {
       this.heroPropsRoot.add(placeExactModel(bundle.wooden_bucket_01.scene, bx, getTerrainHeight(bx, bz), bz, 1.4, 0.9, true, true, true));
     }
     if (bundle.wooden_lantern_01) {
-      const lx = POND_CENTER.x - POND_RADIUS - 0.65;
-      const lz = POND_CENTER.z + 0.95;
+      const lx = -2.4;
+      const lz = -1.2;
       this.heroPropsRoot.add(placeExactModel(bundle.wooden_lantern_01.scene, lx, getTerrainHeight(lx, lz), lz, 0.4, 1.0, true, true, true));
     }
 
@@ -907,21 +999,19 @@ export class Environment {
 
   public getWalkableHeight(x: number, z: number): number {
     const terrainY = getTerrainHeight(x, z);
-    if (
-      this.pierZone &&
-      x >= this.pierZone.minX &&
-      x <= this.pierZone.maxX &&
-      z >= this.pierZone.minZ &&
-      z <= this.pierZone.maxZ
-    ) {
-      return Math.max(terrainY, this.pierZone.surfaceY);
+    const bridge = projectOntoWoodenBridge(x, z, this.bridgeBaseDeckY);
+    if (bridge.onBridge) {
+      return Math.max(terrainY, bridge.surfaceY);
     }
     return terrainY;
   }
 
   public isOverPier(x: number, z: number): boolean {
-    if (!this.pierZone) return false;
-    return x >= this.pierZone.minX && x <= this.pierZone.maxX && z >= this.pierZone.minZ && z <= this.pierZone.maxZ;
+    return projectOntoWoodenBridge(x, z, this.bridgeBaseDeckY).onBridge;
+  }
+
+  public getPondCentroid(): THREE.Vector2 {
+    return ORGANIC_POND_CENTROID;
   }
 
   public isNearTree(x: number, z: number): boolean {
