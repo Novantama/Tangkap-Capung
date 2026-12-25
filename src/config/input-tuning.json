@@ -8,7 +8,7 @@
   },
   "gamepad": {
     "radialDeadzone": 0.15,
-    "lookSpeedRadPerSec": 2.4,
+    "lookSpeedRadPerSec": 1.45,
     "crouchStickThreshold": 0.48,
     "runStickThreshold": 0.92,
     "bindings": {
@@ -42,7 +42,7 @@
     "joystickMaxRadiusPx": 56,
     "crouchRatioMax": 0.5,
     "runRatioMin": 0.9,
-    "lookSensitivity": 0.0045,
+    "lookSensitivity": 0.0024,
     "haptics": {
       "catchSuccessMs": 28,
       "sapApplyMs": 18,

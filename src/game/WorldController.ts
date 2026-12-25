@@ -13,6 +13,8 @@ import { SkyDome } from './SkyDome';
 import {
   TREE_POS,
   TREE_TRUNK_RADIUS,
+  type PasarBuffId,
+  type WorldEventKind,
 } from './types';
 import { VfxSystem } from './VfxSystem';
 import { assetUrl } from './WebGLPreflight';
@@ -42,6 +44,11 @@ export class WorldController {
   public loadedModelsCount = 0;
   public windTimer = 18;
   public windActive = false;
+  public worldEvent: WorldEventKind = 'none';
+  private eventCycleCount = 0;
+  private goldenBountyTimer = 22;
+  private pasarSnackTimer = 16;
+  public pendingPasarSnack: PasarBuffId | null = null;
   private lastRippleTime = 0;
 
   private readonly sunPos = new THREE.Vector3(24, 22, -46);
@@ -89,7 +96,7 @@ export class WorldController {
     this.grass = new GrassSystem(
       this.env.reedCenters,
       profile.grassCount,
-      this.env.solidBoxes,
+      [...this.env.solidBoxes, ...this.env.farmBedBoxes],
       this.env.propColliders,
     );
     this.dragonflies = new DragonflyManager(this.env);
@@ -238,6 +245,7 @@ export class WorldController {
     this.updateLighting(dayProgress, player.position, scene);
     this.sky.update(elapsedTime, dayProgress, this.sunPos, this.curSun);
     this.env.update(elapsedTime, this.curSky, this.curSun, this.sunPos, dayProgress, false);
+    this.env.updateLivingProps(dt, elapsedTime, this.menuPlayerFar, 0, dayProgress, false);
     this.grass.update(elapsedTime, player.position, this.curSun, this.sunPos, dayProgress);
     this.dragonflies.update(
       dt,
@@ -264,15 +272,52 @@ export class WorldController {
     scene: THREE.Scene,
     audio: AudioManager,
     callbacks: WorldStepCallbacks,
+    feverActive = false,
+    toplesUpgradeLevel = 0,
   ): void {
     this.windTimer -= dt;
-    if (!this.windActive && this.windTimer <= 0) {
-      this.windActive = true;
-      this.windTimer = 8.0;
-      callbacks.onToast('🍃 Angin sore bertiup! Capung terbang rendah — sikat kombo!');
-    } else if (this.windActive && this.windTimer <= 0) {
+    if (this.worldEvent === 'none' && this.windTimer <= 0) {
+      this.eventCycleCount++;
+      if (this.eventCycleCount % 2 === 1) {
+        this.worldEvent = 'wind';
+        this.windActive = true;
+        this.windTimer = 9.0;
+        callbacks.onToast('🍃 Angin sore bertiup! Capung terbang rendah — sikat kombo!');
+      } else {
+        this.worldEvent = 'pasar_swarm';
+        this.windActive = false;
+        this.windTimer = 12.0;
+        this.dragonflies.triggerPasarSwarm();
+        audio.playPasarBell();
+        callbacks.onToast('🏮 Lonceng Pasar Sore! Banjir capung datang beramai-ramai!', 'rainbow');
+      }
+    } else if (this.worldEvent !== 'none' && this.windTimer <= 0) {
+      this.worldEvent = 'none';
       this.windActive = false;
-      this.windTimer = 28.0;
+      this.windTimer = 24.0;
+    }
+
+    // Periodic Golden Bounty Dragonfly ("Capung Emas Berkilau")
+    this.goldenBountyTimer -= dt;
+    if (this.goldenBountyTimer <= 0) {
+      const spawned = this.dragonflies.spawnGoldenBounty((spName) => {
+        audio.playPerfectChime();
+        callbacks.onToast(
+          `✨ CAPUNG EMAS BERKILAU (${spName}) muncul! Ikuti sinar emas — 3x Poin & +15 dtk!`,
+          'rainbow',
+        );
+      });
+      const baseCd = Math.max(18, 30 - toplesUpgradeLevel * 4.0);
+      this.goldenBountyTimer = spawned ? baseCd : 8.0;
+    }
+
+    // Periodic 90s Pasar Jajanan Power-Up pickup beside Gerobak Es Cendol!
+    if (!this.pendingPasarSnack) {
+      this.pasarSnackTimer -= dt;
+      if (this.pasarSnackTimer <= 0) {
+        this.spawnPasarSnack(audio, callbacks.onToast);
+        this.pasarSnackTimer = 30.0;
+      }
     }
 
     const pondSignedDist = signedDistToOrganicPond(player.position.x, player.position.z);
@@ -307,11 +352,13 @@ export class WorldController {
       (msg, isRainbow) => callbacks.onToast(msg, isRainbow ? 'rainbow' : 'normal'),
       () => audio.playStartle(),
       (x, z) => this.env.water.triggerRipple(x, z, elapsedTime, 0.55),
+      feverActive,
     );
 
     this.updateLighting(dayProgress, player.position, scene);
     this.sky.update(elapsedTime, dayProgress, this.sunPos, this.curSun);
     this.env.update(elapsedTime, this.curSky, this.curSun, this.sunPos, dayProgress, this.windActive);
+    this.env.updateLivingProps(dt, elapsedTime, player.position, player.speed, dayProgress, this.windActive);
     this.grass.update(
       elapsedTime * (this.windActive ? 1.85 : 1.0),
       player.position,
@@ -324,8 +371,34 @@ export class WorldController {
       elapsedTime,
       dayProgress,
       player.getStickTipWorldPosition(),
-      player.isSwinging() || focusActive,
+      player.isSwinging() || focusActive || player.isLunging(),
+      feverActive,
     );
+  }
+
+  public spawnPasarSnack(
+    audio: AudioManager,
+    onToast: (text: string, variant?: 'normal' | 'rainbow' | 'warn') => void,
+  ): PasarBuffId {
+    const pool: { id: PasarBuffId; label: string; accentHex: number }[] = [
+      { id: 'es_lilin', label: '🍧 Es Lilin Segar', accentHex: 0x38bdf8 },
+      { id: 'getah_super', label: '🍯 Getah Super Nangka', accentHex: 0xf59e0b },
+      { id: 'permen_karet', label: '🍬 Permen Karet 90-an', accentHex: 0xec4899 },
+    ];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    this.pendingPasarSnack = pick.id;
+    this.env.pasarBackdrop.setSnackPickupState(true, pick.accentHex);
+    audio.playPasarBell();
+    onToast(`🛎️ Abang Es Cendol berbunyi! ${pick.label} siap diambil di Gerobak Pasar!`, 'rainbow');
+    return pick.id;
+  }
+
+  public consumePasarSnack(): PasarBuffId | null {
+    const snack = this.pendingPasarSnack;
+    if (!snack) return null;
+    this.pendingPasarSnack = null;
+    this.env.pasarBackdrop.setSnackPickupState(false);
+    return snack;
   }
 
   public constrainPlayer(player: Player, prevX: number, prevZ: number): void {
@@ -419,6 +492,12 @@ export class WorldController {
   public resetRound(): void {
     this.windTimer = 18;
     this.windActive = false;
+    this.worldEvent = 'none';
+    this.eventCycleCount = 0;
+    this.goldenBountyTimer = 22;
+    this.pasarSnackTimer = 15;
+    this.pendingPasarSnack = null;
+    this.env.pasarBackdrop.setSnackPickupState(false);
     this.dragonflies.reset();
     this.env.resetJar();
   }

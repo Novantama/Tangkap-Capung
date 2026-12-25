@@ -17,6 +17,14 @@ export interface AimTargetResult {
   distance: number;
   instanceIndex: number;
   position: THREE.Vector3 | null;
+  isGolden?: boolean;
+}
+
+export interface CatchHitResult {
+  species: SpeciesDefinition;
+  isGolden: boolean;
+  isAerial: boolean;
+  position: THREE.Vector3;
 }
 
 interface DragonflyInstance {
@@ -32,6 +40,7 @@ interface DragonflyInstance {
   wingPhase: number;
   alertLevel: number;
   zigPhase: number;
+  isGolden: boolean;
   modelGroup: THREE.Group | null;
   isFallbackMesh: boolean;
   wings: THREE.Object3D[];
@@ -48,8 +57,8 @@ interface SparkleParticle {
   maxLife: number;
 }
 
-const MAX_BUGS = 16;
-const MAX_SPARKS = 72;
+const MAX_BUGS = 30;
+const MAX_SPARKS = 88;
 
 function makeGlintTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -89,6 +98,12 @@ const SPECIES_SCALE: Record<SpeciesId, number> = {
   kuning: 1.12,
   ungu: 1.25,
   pelangi: 1.48,
+  sambar: 1.32,
+  kertas: 1.04,
+  macan: 1.38,
+  raksasa: 1.52,
+  api: 1.15,
+  hantu: 1.48,
 };
 
 /**
@@ -109,6 +124,9 @@ export class DragonflyManager {
   private readonly modelRoot = new THREE.Group();
   private readonly ringInst: THREE.InstancedMesh;
   private readonly sparkInst: THREE.InstancedMesh;
+  private readonly goldenBeaconGroup = new THREE.Group();
+  private readonly goldenBeamMat: THREE.MeshBasicMaterial;
+  private readonly goldenHaloMesh: THREE.Mesh;
   private readonly glintTex = makeGlintTexture();
   private readonly alertTex = makeAlertTexture();
 
@@ -118,8 +136,10 @@ export class DragonflyManager {
   private readonly projVec = new THREE.Vector3();
   private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
+  private raksasaSpawned = false;
   private unguSpawned = false;
   private rainbowSpawned = false;
+  private hantuSpawned = false;
 
   constructor(env: Environment) {
     this.env = env;
@@ -150,7 +170,37 @@ export class DragonflyManager {
     this.sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
     this.sparkInst.frustumCulled = false;
 
-    this.fxGroup.add(this.ringInst, this.sparkInst);
+    // Golden Bounty vertical shimmer beacon + ground crown ring
+    this.goldenBeamMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.4, 1.85, 0.35),
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const beamMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.42, 7.5, 12, 1, true), this.goldenBeamMat);
+    beamMesh.position.y = 3.75;
+    const haloGeo = new THREE.RingGeometry(0.55, 0.78, 28);
+    haloGeo.rotateX(-Math.PI / 2);
+    this.goldenHaloMesh = new THREE.Mesh(
+      haloGeo,
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.6, 2.0, 0.35),
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    );
+    this.goldenHaloMesh.position.y = 0.08;
+    this.goldenBeaconGroup.add(beamMesh, this.goldenHaloMesh);
+    this.goldenBeaconGroup.visible = false;
+
+    this.fxGroup.add(this.ringInst, this.sparkInst, this.goldenBeaconGroup);
     this.group.add(this.modelRoot, this.fxGroup);
     this.spawnInitialPopulation();
   }
@@ -194,7 +244,7 @@ export class DragonflyManager {
     const bodyMat = new THREE.MeshPhysicalMaterial({
       color: d.species.bodyColor,
       emissive: d.species.iridescent ? d.species.accentColor : d.species.bodyColor,
-      emissiveIntensity: d.species.id === 'pelangi' ? 1.1 : 0.2,
+      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 1.1 : 0.2,
       roughness: 0.25,
       metalness: 0.55,
       clearcoat: 0.9,
@@ -241,14 +291,14 @@ export class DragonflyManager {
     const glint = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: this.glintTex,
-        color: d.species.id === 'pelangi' ? 0xfef08a : d.species.accentColor,
+        color: d.species.rarityLabel === 'Legendaris' ? 0xfef08a : d.species.accentColor,
         transparent: true,
-        opacity: d.species.id === 'pelangi' ? 0.85 : 0.42,
+        opacity: d.species.rarityLabel === 'Legendaris' ? 0.85 : 0.42,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       }),
     );
-    glint.scale.setScalar(d.species.id === 'pelangi' ? 0.42 : 0.24);
+    glint.scale.setScalar(d.species.rarityLabel === 'Legendaris' ? 0.42 : 0.24);
     glint.position.set(0, 0.03, 0);
     g.add(glint);
 
@@ -277,7 +327,7 @@ export class DragonflyManager {
     const bodyMat = new THREE.MeshPhysicalMaterial({
       color: d.species.bodyColor,
       emissive: d.species.iridescent ? d.species.accentColor : d.species.bodyColor,
-      emissiveIntensity: d.species.id === 'pelangi' ? 1.25 : d.species.iridescent ? 0.45 : 0.16,
+      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 1.2 : d.species.iridescent ? 0.45 : 0.16,
       roughness: 0.2,
       metalness: 0.58,
       clearcoat: 1.0,
@@ -296,8 +346,8 @@ export class DragonflyManager {
       depthWrite: false,
       iridescence: 1.0,
       iridescenceIOR: 1.5,
-      emissive: d.species.id === 'pelangi' ? d.species.accentColor : 0x000000,
-      emissiveIntensity: d.species.id === 'pelangi' ? 0.55 : 0.0,
+      emissive: d.species.rarityLabel === 'Legendaris' ? d.species.accentColor : 0x000000,
+      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 0.52 : 0.0,
     });
 
     const wings: THREE.Object3D[] = [];
@@ -322,14 +372,14 @@ export class DragonflyManager {
     const glint = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: this.glintTex,
-        color: d.species.id === 'pelangi' ? 0xfef08a : d.species.accentColor,
+        color: d.species.rarityLabel === 'Legendaris' ? 0xfef08a : d.species.accentColor,
         transparent: true,
-        opacity: d.species.id === 'pelangi' ? 0.85 : 0.42,
+        opacity: d.species.rarityLabel === 'Legendaris' ? 0.85 : 0.42,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       }),
     );
-    glint.scale.setScalar(d.species.id === 'pelangi' ? 0.42 : 0.24);
+    glint.scale.setScalar(d.species.rarityLabel === 'Legendaris' ? 0.42 : 0.24);
     glint.position.set(0, 0.03, 0);
     g.add(glint);
 
@@ -353,9 +403,13 @@ export class DragonflyManager {
 
   private spawnInitialPopulation(): void {
     for (let i = 0; i < 3; i++) this.createDragonfly('merah');
-    for (let i = 0; i < 3; i++) this.createDragonfly('biru');
-    for (let i = 0; i < 2; i++) this.createDragonfly('hijau');
-    for (let i = 0; i < 2; i++) this.createDragonfly('kuning');
+    for (let i = 0; i < 2; i++) this.createDragonfly('biru');
+    for (let i = 0; i < 3; i++) this.createDragonfly('hijau');
+    for (let i = 0; i < 3; i++) this.createDragonfly('kuning');
+    for (let i = 0; i < 3; i++) this.createDragonfly('api');
+    for (let i = 0; i < 2; i++) this.createDragonfly('kertas');
+    this.createDragonfly('sambar');
+    this.createDragonfly('macan');
   }
 
   public reset(): void {
@@ -364,9 +418,41 @@ export class DragonflyManager {
     }
     this.dragonflies = [];
     this.particles = [];
+    this.raksasaSpawned = false;
     this.unguSpawned = false;
     this.rainbowSpawned = false;
+    this.hantuSpawned = false;
+    this.goldenBeaconGroup.visible = false;
     this.spawnInitialPopulation();
+  }
+
+  public spawnGoldenBounty(onSpawn?: (speciesName: string) => void): boolean {
+    const existing = this.dragonflies.find((d) => d.isGolden && d.state !== 'respawn');
+    if (existing) return false;
+    const candidates = this.dragonflies.filter((d) => d.state !== 'respawn' && d.state !== 'fleeing');
+    if (candidates.length === 0) return false;
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    chosen.isGolden = true;
+    chosen.alertLevel = 0;
+    onSpawn?.(chosen.species.name);
+    return true;
+  }
+
+  public triggerPasarSwarm(): void {
+    const swarmIds: SpeciesId[] = ['merah', 'kuning', 'api', 'biru'];
+    for (const id of swarmIds) {
+      if (this.dragonflies.length < MAX_BUGS) {
+        this.createDragonfly(id);
+      } else {
+        const resp = this.dragonflies.find((d) => d.state === 'respawn');
+        if (resp) resp.timer = Math.min(resp.timer, 0.25);
+      }
+    }
+  }
+
+  public getGoldenBountyPosition(): { pos: THREE.Vector3; name: string } | null {
+    const g = this.dragonflies.find((d) => d.isGolden && d.state !== 'respawn');
+    return g ? { pos: g.position, name: g.species.name } : null;
   }
 
   private createDragonfly(speciesId: SpeciesId): void {
@@ -374,7 +460,7 @@ export class DragonflyManager {
     const species = SPECIES_MAP[speciesId];
     const homePos = this.pickHabitatSpot(speciesId);
     const startState: 'perched' | 'cruising' =
-      speciesId === 'merah' || speciesId === 'hijau' ? 'perched' : 'cruising';
+      speciesId === 'merah' || speciesId === 'hijau' || speciesId === 'api' ? 'perched' : 'cruising';
     const inst: DragonflyInstance = {
       species,
       position: homePos.clone(),
@@ -388,6 +474,7 @@ export class DragonflyManager {
       wingPhase: Math.random() * Math.PI * 2,
       alertLevel: 0,
       zigPhase: Math.random() * Math.PI * 2,
+      isGolden: false,
       modelGroup: null,
       isFallbackMesh: false,
       wings: [],
@@ -433,28 +520,29 @@ export class DragonflyManager {
       return new THREE.Vector3(x, Math.max(0.45, getTerrainHeight(x, z)) + yMin + Math.random() * ySpan, z);
     };
 
-    if (id === 'merah') {
-      if (Math.random() < 0.65) {
+    if (id === 'merah' || id === 'api') {
+      if (Math.random() < 0.7) {
         const pool = [...this.env.porchFlowerPerches, ...this.env.flowerPerches];
         if (pool.length > 0) {
           const p = pool[Math.floor(Math.random() * pool.length)];
           return new THREE.Vector3(p.x, p.y + 0.16, p.z);
         }
       }
-      return sampleZone(zones.teras_bunga, 0.45, 0.55);
+      return sampleZone(Math.random() < 0.5 ? zones.ladang_sayur_timur : zones.teras_bunga, 0.45, 0.55);
     }
-    if (id === 'biru' || id === 'pelangi') {
+    if (id === 'biru' || id === 'kertas' || id === 'sambar' || id === 'pelangi') {
       const z = zones.jembatan_empang;
       const a = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * z.radius;
+      const y = id === 'sambar' ? 1.15 : id === 'pelangi' ? 0.92 : id === 'kertas' ? 0.58 : 0.68;
       return new THREE.Vector3(
         z.centerXZ[0] + Math.cos(a) * r,
-        id === 'pelangi' ? 0.92 : 0.68,
+        y,
         z.centerXZ[1] + Math.sin(a) * r,
       );
     }
-    if (id === 'hijau') {
-      if (Math.random() < 0.55) {
+    if (id === 'hijau' || id === 'macan') {
+      if (id === 'hijau' && Math.random() < 0.45) {
         const pool = [...this.env.bananaGroveCenters, ...this.env.reedCenters];
         if (pool.length > 0) {
           const rc = pool[Math.floor(Math.random() * pool.length)];
@@ -463,13 +551,25 @@ export class DragonflyManager {
           return new THREE.Vector3(rc.x + Math.cos(a) * r, 0.92, rc.y + Math.sin(a) * r);
         }
       }
-      return sampleZone(zones.teras_bunga, 0.5, 0.5);
+      const z =
+        Math.random() < 0.45
+          ? zones.ladang_sayur_timur
+          : Math.random() < 0.5
+            ? zones.ladang_selatan
+            : zones.kebun_pisang;
+      return sampleZone(z, id === 'macan' ? 0.95 : 0.55, 0.5);
     }
-    if (id === 'kuning') {
-      return sampleZone(zones.jemuran_nangka, 0.75, 0.55);
+    if (id === 'kuning' || id === 'raksasa') {
+      return sampleZone(Math.random() < 0.45 ? zones.ladang_selatan : zones.jemuran_nangka, id === 'raksasa' ? 1.05 : 0.75, 0.55);
     }
-    if (id === 'ungu') {
-      return sampleZone(zones.kebun_pisang, 0.85, 0.55);
+    if (id === 'ungu' || id === 'hantu') {
+      const z =
+        id === 'hantu' && Math.random() < 0.5
+          ? zones.jembatan_empang
+          : Math.random() < 0.4
+            ? zones.ladang_sayur_timur
+            : zones.kebun_pisang;
+      return sampleZone(z, id === 'hantu' ? 0.95 : 0.85, 0.55);
     }
     return sampleZone(zones.jemuran_nangka, 0.7, 0.4);
   }
@@ -572,6 +672,7 @@ export class DragonflyManager {
           distance: worldDist,
           instanceIndex: i,
           position: d.position,
+          isGolden: d.isGolden,
         };
       }
 
@@ -594,6 +695,7 @@ export class DragonflyManager {
         distance: bestWorldDist,
         instanceIndex: bestIdx,
         position: bestBug.position,
+        isGolden: bestBug.isGolden,
       };
     }
     if (bestWorldDist <= maxReachMeters + 4.5) {
@@ -612,7 +714,7 @@ export class DragonflyManager {
     instanceIndex: number,
     playerPos: THREE.Vector3,
     maxAllowedDist: number,
-  ): SpeciesDefinition | null {
+  ): CatchHitResult | null {
     const d = this.dragonflies[instanceIndex];
     if (!d || d.state === 'respawn') return null;
 
@@ -624,10 +726,14 @@ export class DragonflyManager {
     );
     if (dist > maxAllowedDist + 0.65) return null;
 
-    this.spawnBurst(d.position, d.species.bodyColor, d.species.id === 'pelangi');
+    const wasGolden = d.isGolden;
+    const wasAerial = d.state === 'cruising' || d.state === 'fleeing';
+    const hitPos = d.position.clone();
+    this.spawnBurst(hitPos, wasGolden ? 0xfacc15 : d.species.bodyColor, wasGolden || d.species.rarityLabel === 'Legendaris');
+    d.isGolden = false;
     d.state = 'respawn';
-    d.timer = d.species.id === 'pelangi' ? 16 : 5 + Math.random() * 3.5;
-    return d.species;
+    d.timer = d.species.rarityLabel === 'Legendaris' ? 14 : 4.5 + Math.random() * 3.0;
+    return { species: d.species, isGolden: wasGolden, isAerial: wasAerial, position: hitPos };
   }
 
   public tryCatchAt(
@@ -635,7 +741,7 @@ export class DragonflyManager {
     catchRadius: number,
     facingForward?: THREE.Vector3,
     playerPos?: THREE.Vector3,
-  ): SpeciesDefinition | null {
+  ): CatchHitResult | null {
     if (catchRadius <= 0) return null;
     let closest: DragonflyInstance | null = null;
     let closestDist = catchRadius;
@@ -665,10 +771,14 @@ export class DragonflyManager {
     }
     if (!closest) return null;
 
-    this.spawnBurst(closest.position, closest.species.bodyColor, closest.species.id === 'pelangi');
+    const wasGolden = closest.isGolden;
+    const wasAerial = closest.state === 'cruising' || closest.state === 'fleeing';
+    const hitPos = closest.position.clone();
+    this.spawnBurst(hitPos, wasGolden ? 0xfacc15 : closest.species.bodyColor, wasGolden || closest.species.rarityLabel === 'Legendaris');
+    closest.isGolden = false;
     closest.state = 'respawn';
-    closest.timer = closest.species.id === 'pelangi' ? 16 : 5 + Math.random() * 3.5;
-    return closest.species;
+    closest.timer = closest.species.rarityLabel === 'Legendaris' ? 14 : 4.5 + Math.random() * 3.0;
+    return { species: closest.species, isGolden: wasGolden, isAerial: wasAerial, position: hitPos };
   }
 
   public update(
@@ -682,7 +792,14 @@ export class DragonflyManager {
     onSpecialSpawn?: (message: string, isRainbow: boolean) => void,
     onStartle?: () => void,
     onSkimPond?: (x: number, z: number) => void,
+    feverActive = false,
   ): void {
+    if (!this.raksasaSpawned && dayProgress >= 0.24) {
+      this.raksasaSpawned = true;
+      this.createDragonfly('raksasa');
+      onSpecialSpawn?.('🦋 Capung Helikopter Amazon muncul di dekat Pohon Nangka!', true);
+    }
+
     if (!this.unguSpawned && dayProgress >= 0.36) {
       this.unguSpawned = true;
       this.createDragonfly('ungu');
@@ -690,10 +807,16 @@ export class DragonflyManager {
       onSpecialSpawn?.('Langit mulai jingga! Capung Ungu yang gesit mulai bermunculan!', false);
     }
 
-    if (!this.rainbowSpawned && (combo >= 3 || dayProgress >= 0.62)) {
+    if (!this.rainbowSpawned && (combo >= 3 || dayProgress >= 0.56)) {
       this.rainbowSpawned = true;
       this.createDragonfly('pelangi');
       onSpecialSpawn?.('✨ CAPUNG PELANGI legendaris muncul di Kolam Teratai!', true);
+    }
+
+    if (!this.hantuSpawned && (combo >= 4 || dayProgress >= 0.68)) {
+      this.hantuSpawned = true;
+      this.createDragonfly('hantu');
+      onSpecialSpawn?.('🦴 Capung Batu Purba muncul menjelang senja!', true);
     }
 
     for (const d of this.dragonflies) {
@@ -718,7 +841,8 @@ export class DragonflyManager {
       d.wingPhase += dt * flutterRate;
 
       const distPlayer = Math.hypot(d.position.x - playerPos.x, d.position.z - playerPos.z);
-      const effectiveRadius = d.species.awarenessRadius * playerNoise;
+      const calmMult = feverActive ? 0.55 : 1.0;
+      const effectiveRadius = d.species.awarenessRadius * playerNoise * calmMult;
 
       if (d.state !== 'fleeing') {
         if (playerNoise > 0.01 && distPlayer < effectiveRadius) {
@@ -760,21 +884,41 @@ export class DragonflyManager {
         d.timer -= dt;
         d.zigPhase += dt * (d.species.id === 'kuning' ? 6.5 : 2.6);
 
-        if (d.species.id === 'biru' || d.species.id === 'pelangi') {
+        if (
+          d.species.id === 'biru' ||
+          d.species.id === 'kertas' ||
+          d.species.id === 'sambar' ||
+          d.species.id === 'pelangi'
+        ) {
           const z = habitatAnchors.zones.jembatan_empang;
-          const orbitSpeed = d.species.id === 'pelangi' ? 0.92 : 0.68;
+          const orbitSpeed =
+            d.species.id === 'sambar'
+              ? 1.05
+              : d.species.id === 'pelangi'
+                ? 0.92
+                : d.species.id === 'kertas'
+                  ? 0.52
+                  : 0.68;
           const a = elapsedTime * orbitSpeed + d.zigPhase * 0.1;
-          const r = z.radius * 0.72 + Math.sin(elapsedTime * 1.4 + d.zigPhase) * 1.35;
+          const r =
+            z.radius * (d.species.id === 'sambar' ? 0.95 : 0.72) +
+            Math.sin(elapsedTime * 1.4 + d.zigPhase) * 1.35;
+          const baseH =
+            d.species.id === 'sambar'
+              ? 1.15
+              : d.species.id === 'kertas'
+                ? 0.58
+                : 0.74;
           d.targetPos.set(
             z.centerXZ[0] + Math.cos(a) * r,
-            (windActive ? 0.56 : 0.74) + Math.sin(elapsedTime * 2.5 + d.zigPhase) * 0.22,
+            (windActive ? Math.min(0.85, baseH) : baseH) + Math.sin(elapsedTime * 2.5 + d.zigPhase) * 0.22,
             z.centerXZ[1] + Math.sin(a) * r,
           );
           if (d.position.y < 0.62 && Math.random() < dt * 1.2) {
             onSkimPond?.(d.position.x, d.position.z);
           }
         } else if (d.timer <= 0) {
-          if (d.species.id === 'merah' || d.species.id === 'hijau') {
+          if (d.species.id === 'merah' || d.species.id === 'hijau' || d.species.id === 'api') {
             d.homePos.copy(this.pickHabitatSpot(d.species.id));
             d.targetPos.copy(d.homePos);
             d.state = 'perched';
@@ -796,7 +940,7 @@ export class DragonflyManager {
         if (dist > 0.08) {
           this.tmpDir.normalize();
           const baseSpd = d.species.id === 'kuning' ? 3.5 : d.species.id === 'ungu' ? 3.8 : 2.3;
-          const speed = windActive ? baseSpd * 0.65 : baseSpd;
+          const speed = (windActive ? baseSpd * 0.65 : baseSpd) * (feverActive ? 0.82 : 1.0);
           d.position.addScaledVector(this.tmpDir, Math.min(dist, speed * dt));
           d.yaw = Math.atan2(this.tmpDir.x, this.tmpDir.z);
         }
@@ -836,6 +980,7 @@ export class DragonflyManager {
   }
 
   private syncVisuals(elapsedTime: number, playerPos: THREE.Vector3): void {
+    let goldenFound = false;
     for (let i = 0; i < MAX_BUGS; i++) {
       const d = this.dragonflies[i];
       if (!d || d.state === 'respawn') {
@@ -849,6 +994,8 @@ export class DragonflyManager {
         d.modelGroup.position.copy(d.position);
         const pitchAlert = d.alertLevel > 0.35 && d.state !== 'fleeing' ? -0.25 : 0;
         d.modelGroup.rotation.set(pitchAlert, d.yaw, Math.sin(elapsedTime * 2.5 + d.zigPhase) * 0.08);
+        const baseScale = SPECIES_SCALE[d.species.id] ?? 1.1;
+        d.modelGroup.scale.setScalar(d.isGolden ? baseScale * 1.24 : baseScale);
 
         const flapFore = Math.sin(d.wingPhase) * 0.56;
         const flapHind = Math.sin(d.wingPhase + 1.1) * 0.56;
@@ -859,15 +1006,29 @@ export class DragonflyManager {
           w.rotation.z = isLeft ? -ang : ang;
         }
 
-        if (d.species.id === 'pelangi' && d.bodyMat) {
+        if (d.isGolden && d.bodyMat) {
+          d.bodyMat.color.setHex(0xfde047);
+          d.bodyMat.emissive.setHex(0xf59e0b);
+          d.bodyMat.emissiveIntensity = 1.65 + Math.sin(elapsedTime * 8) * 0.35;
+          goldenFound = true;
+          this.goldenBeaconGroup.visible = true;
+          const gyBeacon = Math.max(0.05, getTerrainHeight(d.position.x, d.position.z));
+          this.goldenBeaconGroup.position.set(d.position.x, gyBeacon, d.position.z);
+          this.goldenBeamMat.opacity = 0.22 + Math.sin(elapsedTime * 5.0) * 0.10;
+          this.goldenHaloMesh.scale.setScalar(0.92 + Math.sin(elapsedTime * 6.0) * 0.14);
+        } else if (d.species.id === 'pelangi' && d.bodyMat) {
           const hue = (elapsedTime * 0.25 + i * 0.1) % 1;
           d.bodyMat.color.setHSL(hue, 0.92, 0.55);
           d.bodyMat.emissive.setHSL((hue + 0.15) % 1, 1.0, 0.5);
+        } else if (d.bodyMat) {
+          d.bodyMat.color.setHex(d.species.bodyColor);
+          d.bodyMat.emissive.setHex(d.species.iridescent ? d.species.accentColor : d.species.bodyColor);
+          d.bodyMat.emissiveIntensity = d.species.rarityLabel === 'Legendaris' ? 1.2 : d.species.iridescent ? 0.45 : 0.16;
         }
 
         if (d.glintSprite) {
           const pulse = 0.72 + Math.sin(elapsedTime * 11 + i) * 0.28;
-          d.glintSprite.scale.setScalar((d.species.id === 'pelangi' ? 0.42 : 0.24) * pulse);
+          d.glintSprite.scale.setScalar((d.isGolden ? 0.62 : d.species.rarityLabel === 'Legendaris' ? 0.42 : 0.24) * pulse);
         }
 
         if (d.alertSprite) {
@@ -891,6 +1052,7 @@ export class DragonflyManager {
     }
     this.ringInst.instanceMatrix.needsUpdate = true;
     if (this.ringInst.instanceColor) this.ringInst.instanceColor.needsUpdate = true;
+    if (!goldenFound) this.goldenBeaconGroup.visible = false;
 
     for (let i = 0; i < MAX_SPARKS; i++) {
       const p = this.particles[i];

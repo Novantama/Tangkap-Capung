@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { LoadedAssetBundle } from './AssetLoader';
 import { KampungBuildings, type SolidBox } from './KampungBuildings';
+import { KampungFarmSystem } from './KampungFarmSystem';
+import { Pasar90sBackdrop } from './Pasar90sBackdrop';
 import { loadCutoutBotanicalTexture, loadHyperPBRTexture } from './NanoBananaTextures';
 import {
   buildOrganicWoodenBridge,
@@ -63,33 +65,57 @@ function distToSegment(px: number, pz: number, ax: number, az: number, bx: numbe
  */
 export function getPathClearance(x: number, z: number): number {
   const dNorthRoad = distToSegment(x, z, -16.0, -12.8, 13.5, -12.2);
+  const dEastTokoRoad = distToSegment(x, z, 13.5, -12.2, 25.0, -12.4);
+  const dNWShopRoad = distToSegment(x, z, -16.0, -12.8, -23.2, -12.6);
   const dGangMelati = distToSegment(x, z, 0.5, -19.5, -0.6, -5.0);
   const dYardToBridge = distToSegment(x, z, -1.2, -12.5, -1.2, -1.2);
   const dYardToNangka = distToSegment(x, z, -1.2, -6.5, TREE_POS.x - 1.2, TREE_POS.z + 0.4);
   const dNangkaToPos = distToSegment(x, z, TREE_POS.x, TREE_POS.z, 15.8, -11.4);
+  const dNangkaToFarm = distToSegment(x, z, 9.2, -4.6, 16.5, 4.2);
+  const dFarmCentralAisle = distToSegment(x, z, 16.5, 8.2, 27.2, 8.2);
+  const dFarmNorthSouthAisle = distToSegment(x, z, 21.8, -1.8, 21.8, 18.8);
+  const dFarmWestEntry = distToSegment(x, z, 16.5, 4.2, 18.0, 8.2);
   const dWestAlley = distToSegment(x, z, -19.0, 2.5, -11.8, -4.8);
   const dWestToYard = distToSegment(x, z, -14.2, -11.5, -12.6, 8.8);
+  const dSouthLoopW = distToSegment(x, z, -12.6, 8.8, -15.5, 16.2);
+  const dSouthLoopMid = distToSegment(x, z, -15.5, 16.2, 0.0, 14.4);
+  const dSouthLoopE = distToSegment(x, z, 0.0, 14.4, 13.5, 14.8);
+  const dSouthToFarmGate = distToSegment(x, z, 13.5, 14.8, 22.4, 19.2);
   const dYardToBench = distToSegment(x, z, -1.2, -5.2, -5.2, -5.8);
 
   const minDist = Math.min(
     dNorthRoad,
+    dEastTokoRoad,
+    dNWShopRoad,
     dGangMelati,
     dYardToBridge,
     dYardToNangka,
     dNangkaToPos,
+    dNangkaToFarm,
+    dFarmCentralAisle,
+    dFarmNorthSouthAisle,
+    dFarmWestEntry,
     dWestAlley,
     dWestToYard,
+    dSouthLoopW,
+    dSouthLoopMid,
+    dSouthLoopE,
+    dSouthToFarmGate,
     dYardToBench,
   );
   const pathVal = THREE.MathUtils.clamp(1.0 - (minDist - 1.05) / 1.55, 0.0, 1.0);
 
-  // Swept central courtyard in front of bridge & houses
+  // Swept central courtyard & shop yards
   const dCenterYard = Math.hypot(x - -1.2, z - -5.5);
   const centerClear = THREE.MathUtils.clamp(1.0 - (dCenterYard - 2.6) / 2.4, 0.0, 1.0);
   const dWarungYard = Math.hypot(x - 6.8, z - -13.2);
   const warungClear = THREE.MathUtils.clamp(1.0 - (dWarungYard - 2.4) / 2.0, 0.0, 1.0);
+  const dTokoSembakoYard = Math.hypot(x - 23.5, z - -12.6);
+  const tokoSembakoClear = THREE.MathUtils.clamp(1.0 - (dTokoSembakoYard - 2.2) / 2.0, 0.0, 1.0);
+  const dWarkopYard = Math.hypot(x - -15.5, z - 16.2);
+  const warkopClear = THREE.MathUtils.clamp(1.0 - (dWarkopYard - 2.1) / 1.8, 0.0, 1.0);
 
-  return Math.max(pathVal, centerClear * 0.94, warungClear * 0.95);
+  return Math.max(pathVal, centerClear * 0.94, warungClear * 0.95, tokoSembakoClear * 0.92, warkopClear * 0.92);
 }
 
 /**
@@ -115,15 +141,15 @@ export function getTerrainHeight(x: number, z: number): number {
   }
 
   // Gentle rise ONLY behind distant northern neighborhood
-  if (z < -22) {
-    const nz = Math.min(1, (-22 - z) / 28);
-    h += nz * nz * 1.35;
+  if (z < -28) {
+    const nz = Math.min(1, (-28 - z) / 30);
+    h += nz * nz * 1.45;
   }
 
   // Open gentle slope downward toward distant southern rice fields & sunset horizon
-  if (z > 18) {
-    const sz = Math.min(1, (z - 18) / 30);
-    h -= sz * 0.75;
+  if (z > 27) {
+    const sz = Math.min(1, (z - 27) / 32);
+    h -= sz * 0.78;
   }
 
   return h;
@@ -199,6 +225,8 @@ export class Environment {
   public readonly group = new THREE.Group();
   public readonly water: WaterSystem;
   public readonly kampungBuildings: KampungBuildings;
+  public readonly farmSystem: KampungFarmSystem;
+  public readonly pasarBackdrop: Pasar90sBackdrop;
 
   public readonly flowerPerches: THREE.Vector3[] = [];
   public readonly porchFlowerPerches: THREE.Vector3[] = [];
@@ -208,7 +236,8 @@ export class Environment {
   public readonly bushes: BushCollider[] = [];
   public readonly propColliders: BushCollider[] = [];
   public readonly solidBoxes: SolidBox[] = [];
-  public readonly walkBounds: WalkBounds = { minX: -19.5, maxX: 19.5, minZ: -16.5, maxZ: 15.8 };
+  public readonly farmBedBoxes: SolidBox[] = [];
+  public readonly walkBounds: WalkBounds = { minX: -28.0, maxX: 30.0, minZ: -20.5, maxZ: 24.0 };
   public readonly clotheslinePos: THREE.Vector3;
 
   public pierZone: WalkablePierZone | null = null;
@@ -261,10 +290,11 @@ export class Environment {
     }
 
     this.bananaGroveCenters.push(
-      new THREE.Vector2(16.0, -2.5),
-      new THREE.Vector2(16.4, 3.2),
-      new THREE.Vector2(15.6, 8.2),
-      new THREE.Vector2(14.0, 11.4),
+      new THREE.Vector2(30.2, -5.5),
+      new THREE.Vector2(30.5, 1.5),
+      new THREE.Vector2(30.2, 8.8),
+      new THREE.Vector2(29.6, 15.8),
+      new THREE.Vector2(-9.2, 23.2),
     );
 
     this.buildSculptedSplatTerrain();
@@ -273,6 +303,18 @@ export class Environment {
     this.group.add(this.heroPropsRoot);
     this.group.add(this.foliageRoot);
     this.group.add(this.jarInteriorGroup);
+
+    this.farmSystem = new KampungFarmSystem(getTerrainHeight);
+    this.group.add(this.farmSystem.group);
+    this.solidBoxes.push(...this.farmSystem.solidBoxes);
+    this.propColliders.push(...this.farmSystem.propColliders);
+    this.flowerPerches.push(...this.farmSystem.farmFlowerPerches);
+    this.farmBedBoxes.push(...this.farmSystem.farmBedBoxes);
+
+    this.pasarBackdrop = new Pasar90sBackdrop(getTerrainHeight);
+    this.group.add(this.pasarBackdrop.group);
+    this.solidBoxes.push(...this.pasarBackdrop.solidBoxes);
+    this.propColliders.push(...this.pasarBackdrop.propColliders);
 
     // 1 PointLight for Pos Ronda (at [17, -12] per village-houses-layout.json; Warung has the other!)
     const prX = 17.0;
@@ -296,7 +338,6 @@ export class Environment {
     this.group.add(this.sapRingMesh);
 
     this.seedInitialPerches();
-    this.buildSegmentedGardenFence();
     const bridge = buildOrganicWoodenBridge(getTerrainHeight);
     this.bridgeBaseDeckY = bridge.baseDeckY;
     this.heroPropsRoot.add(bridge.group);
@@ -325,13 +366,14 @@ export class Environment {
       this.flowerPerches.push(new THREE.Vector3(fx, getTerrainHeight(fx, fz) + 0.28, fz));
     }
 
-    // Natural hedge & bush colliders along East garden & distant corners
+    // Natural hedge & bush colliders kept clear of East Farm entry gate
     const bushSpots: [number, number, number][] = [
-      [14.8, -1.8, 0.95],
-      [14.6, 3.8, 0.95],
-      [12.4, 10.2, 0.95],
+      [14.2, -3.2, 0.9],
+      [13.8, 9.8, 0.9],
+      [12.4, 12.2, 0.9],
       [11.2, -11.8, 0.9],
       [-13.4, 10.8, 0.9],
+      [-23.2, 4.5, 0.9],
     ];
     for (const [bx, bz, r] of bushSpots) {
       this.bushes.push({ x: bx, z: bz, radius: r });
@@ -339,8 +381,8 @@ export class Environment {
   }
 
   private buildSculptedSplatTerrain(): void {
-    const size = 136;
-    const terrainGeo = new THREE.PlaneGeometry(size, size, 136, 136);
+    const size = 188;
+    const terrainGeo = new THREE.PlaneGeometry(size, size, 160, 160);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const pos = terrainGeo.attributes.position;
@@ -441,66 +483,6 @@ export class Environment {
     const ground = new THREE.Mesh(terrainGeo, groundMat);
     ground.receiveShadow = true;
     this.group.add(ground);
-  }
-
-  /**
-   * Short segmented bamboo garden fence — ONLY along partial east garden boundary (NOT a 360° arena!)
-   */
-  private buildSegmentedGardenFence(): void {
-    const texLoader = new THREE.TextureLoader();
-    const bamMap = texLoader.load(assetUrl('assets/bamboo-fence.jpg'));
-    bamMap.colorSpace = THREE.SRGBColorSpace;
-    bamMap.wrapS = THREE.RepeatWrapping;
-    bamMap.wrapT = THREE.RepeatWrapping;
-    bamMap.repeat.set(2, 1);
-
-    const mat = new THREE.MeshStandardMaterial({ map: bamMap, roughness: 0.80, color: 0xd9bf8c });
-    const segments: { x1: number; z1: number; x2: number; z2: number; posts: number }[] = [
-      { x1: 18.2, z1: -6.5, x2: 18.2, z2: 6.5, posts: 7 },
-    ];
-
-    const postGeo = new THREE.CylinderGeometry(0.05, 0.062, 1.08, 6);
-    const dummy = new THREE.Object3D();
-
-    for (const seg of segments) {
-      const posts = new THREE.InstancedMesh(postGeo, mat, seg.posts);
-      posts.castShadow = true;
-      for (let i = 0; i < seg.posts; i++) {
-        const t = i / (seg.posts - 1);
-        const px = THREE.MathUtils.lerp(seg.x1, seg.x2, t);
-        const pz = THREE.MathUtils.lerp(seg.z1, seg.z2, t);
-        const py = getTerrainHeight(px, pz);
-        dummy.position.set(px, py + 0.5, pz);
-        dummy.rotation.set(0, i * 0.4, Math.sin(i * 1.3) * 0.04);
-        dummy.scale.set(1, 0.94 + (i % 2) * 0.08, 1);
-        dummy.updateMatrix();
-        posts.setMatrixAt(i, dummy.matrix);
-      }
-      posts.instanceMatrix.needsUpdate = true;
-      this.group.add(posts);
-
-      const len = Math.hypot(seg.x2 - seg.x1, seg.z2 - seg.z1);
-      const yaw = -Math.atan2(seg.z2 - seg.z1, seg.x2 - seg.x1);
-      const mx = (seg.x1 + seg.x2) * 0.5;
-      const mz = (seg.z1 + seg.z2) * 0.5;
-      const my = getTerrainHeight(mx, mz);
-
-      [0.36, 0.78].forEach((hOff) => {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, len, 6), mat);
-        rail.rotation.z = Math.PI / 2;
-        rail.rotation.y = yaw;
-        rail.position.set(mx, my + hOff, mz);
-        rail.castShadow = true;
-        this.group.add(rail);
-      });
-
-      this.solidBoxes.push({
-        minX: Math.min(seg.x1, seg.x2) - 0.35,
-        maxX: Math.max(seg.x1, seg.x2) + 0.35,
-        minZ: Math.min(seg.z1, seg.z2) - 0.35,
-        maxZ: Math.max(seg.z1, seg.z2) + 0.35,
-      });
-    }
   }
 
   /**
@@ -607,8 +589,8 @@ export class Environment {
       envMapIntensity: 0.35,
     });
 
-    const w = 7.5;
-    const h = 6.8;
+    const w = 8.8;
+    const h = 7.8;
     const hw = w * 0.5;
     const pos: number[] = [];
     const nrm: number[] = [];
@@ -637,7 +619,7 @@ export class Environment {
       // Leave sunset corridor open around azimuth -1.25 ± 0.25 (sin(-1.25), -cos(-1.25))
       const azDiff = Math.abs(Math.atan2(Math.sin(a - -1.25), Math.cos(a - -1.25)));
       if (azDiff < 0.25) continue;
-      const r = 34 + (i % 5) * 3.4 + Math.sin(i * 1.9) * 1.8;
+      const r = 48 + (i % 5) * 3.8 + Math.sin(i * 1.9) * 2.0;
       const x = Math.sin(a) * r;
       const z = -Math.cos(a) * r;
       spots.push({ x, z, rot: i * 1.17, sc: 0.85 + (i % 4) * 0.16 });
@@ -847,15 +829,16 @@ export class Environment {
       this.debugRefs.pohon_nangka = nangka;
     }
 
-    // 2. Background 3D shade trees behind northern/eastern/western kampung (clear of all houses!)
+    // 2. Background 3D shade trees behind expanded northern/eastern/western/southern kampung
     const rimTrees: [number, number, number, number, boolean][] = [
-      [-25.5, -23.5, 1.85, 1.2, true],
-      [22.8, -17.5, 1.95, 2.4, false],
-      [22.4, 4.5, 1.85, 0.8, true],
-      [-1.5, -26.5, 2.1, 2.1, true],
-      [14.0, -24.5, 1.9, 4.3, false],
-      [-28.8, 11.5, 1.80, 3.1, false],
-      [20.8, 13.8, 1.75, 1.9, true],
+      [-34.5, -28.5, 1.95, 1.2, true],
+      [34.0, -24.5, 2.05, 2.4, false],
+      [35.2, 6.5, 1.95, 0.8, true],
+      [-1.5, -32.5, 2.15, 2.1, true],
+      [18.0, -31.5, 1.95, 4.3, false],
+      [-35.8, 13.5, 1.90, 3.1, false],
+      [29.5, 26.8, 1.85, 1.9, true],
+      [-2.0, 28.5, 1.90, 0.6, false],
     ];
     for (const [tx, tz, sc, rot, use02] of rimTrees) {
       const src = use02 ? bundle.island_tree_02?.scene : bundle.island_tree_01?.scene;
@@ -1014,6 +997,23 @@ export class Environment {
     // 6. Volumetric 3D bushes, ferns, and 3D kampung flowers (zero flat 2D X-billboard trees!)
     this.buildNanoBananaBushes(bundle);
     this.buildKampungFlowers(bundle);
+
+    // 7. Custom Blender 5.3 sculpted farm, chicken, barbed-wire post & 90s shop/gerobak GLB pack
+    if (bundle.kampung_farm_shop_pack) {
+      this.farmSystem.attachFarmGlbPack(bundle.kampung_farm_shop_pack.scene);
+      const addedShopBoxes = this.kampungBuildings.attachShopGlbPack(bundle.kampung_farm_shop_pack.scene);
+      this.solidBoxes.push(...addedShopBoxes);
+    }
+
+    // 8. Custom Blender 5.3 sculpted kampung architecture GLB pack (houses, warung/toko, Pos Ronda, Musholla)
+    if (bundle.kampung_architecture_pack) {
+      this.kampungBuildings.attachArchitectureGlbPack(bundle.kampung_architecture_pack.scene);
+    }
+
+    // 9. Custom Blender 5.3 1990s Pasar Sore backdrop & foreground kiosks/becak pack
+    if (bundle.pasar_90s_pack) {
+      this.pasarBackdrop.attachPasarGlbPack(bundle.pasar_90s_pack.scene);
+    }
   }
 
   private buildNanoBananaBushes(bundle: LoadedAssetBundle): void {
@@ -1236,6 +1236,22 @@ export class Environment {
 
   public isNearTree(x: number, z: number): boolean {
     return Math.hypot(x - TREE_POS.x, z - TREE_POS.z) < TREE_TRUNK_RADIUS + 2.2;
+  }
+
+  public isNearPasarKios(x: number, z: number): boolean {
+    return this.pasarBackdrop.isNearPasarKios(x, z);
+  }
+
+  public updateLivingProps(
+    dt: number,
+    elapsedTime: number,
+    playerPos: THREE.Vector3,
+    playerSpeed: number,
+    dayProgress = 0,
+    windActive = false,
+  ): void {
+    this.farmSystem.update(dt, elapsedTime, playerPos, playerSpeed);
+    this.pasarBackdrop.update(dt, elapsedTime, dayProgress, windActive);
   }
 
   public update(

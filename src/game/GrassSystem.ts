@@ -6,7 +6,7 @@ import { ORGANIC_POND_POINTS, signedDistToOrganicPond } from './OrganicPondSpec'
 import { TREE_POS } from './types';
 import { assetUrl } from './WebGLPreflight';
 
-const MAX_TUFTS = 4200;
+const MAX_TUFTS = 5600;
 
 function buildCrossedTuftGeometry(width = 0.62, height = 0.48): THREE.BufferGeometry {
   const positions: number[] = [];
@@ -165,7 +165,7 @@ export class GrassSystem {
           col += baseCol * uSunColor * (sss + gustHighlight) * (1.0 - uDayProgress * 0.45);
 
           float camDist = length(cameraPosition - vWorldPos);
-          float fogFactor = smoothstep(26.0, 74.0, camDist);
+          float fogFactor = smoothstep(34.0, 98.0, camDist);
           vec3 fogCol = mix(vec3(0.95, 0.75, 0.51), vec3(0.26, 0.16, 0.34), uDayProgress);
           col = mix(col, fogCol, fogFactor * 0.85);
 
@@ -218,25 +218,25 @@ export class GrassSystem {
       clusters.push({ x: cx, z: cz, radius: 1.35 + rand() * 0.55, isReed: false, count: 28 });
     }
 
-    // 3. Thick clumps along East banana garden & around jackfruit tree
+    // 3. Thick clumps along East perimeter & around jackfruit tree
     for (let i = 0; i < 42; i++) {
-      const cx = 10.5 + rand() * 8.5;
-      const cz = -10.5 + rand() * 23.0;
+      const cx = 10.5 + rand() * 19.0;
+      const cz = -16.5 + rand() * 38.0;
       if (signedDistToOrganicPond(cx, cz) < 0.65) continue;
       if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 1.9) continue;
       if (getPathClearance(cx, cz) > 0.3) continue;
       clusters.push({ x: cx, z: cz, radius: 1.15 + rand() * 0.85, isReed: false, count: 24 });
     }
 
-    // 4. Natural meadow patches edging swept kampung paths (NEVER inside pond, paths, or houses!)
-    for (let i = 0; i < 88; i++) {
-      const cx = -18.0 + rand() * 36.0;
-      const cz = -14.5 + rand() * 29.0;
+    // 4. Natural meadow patches edging swept kampung paths across 2x expanded bounds
+    for (let i = 0; i < 120; i++) {
+      const cx = -26.5 + rand() * 55.0;
+      const cz = -18.5 + rand() * 41.0;
       if (signedDistToOrganicPond(cx, cz) < 0.7) continue;
       if (Math.hypot(cx - TREE_POS.x, cz - TREE_POS.z) < 2.0) continue;
       if (getPathClearance(cx, cz) > 0.24) continue;
-      if (cz < -13.5) continue;
-      clusters.push({ x: cx, z: cz, radius: 0.9 + rand() * 1.1, isReed: false, count: 22 });
+      if (cz < -17.5) continue;
+      clusters.push({ x: cx, z: cz, radius: 0.9 + rand() * 1.15, isReed: false, count: 24 });
     }
 
     let placed = 0;

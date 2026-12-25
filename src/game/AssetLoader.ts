@@ -9,6 +9,9 @@ export type ModelSlot =
   | 'dragonfly'
   | 'pohon_nangka'
   | 'kampung_90s_kit'
+  | 'kampung_farm_shop_pack'
+  | 'kampung_architecture_pack'
+  | 'pasar_90s_pack'
   | 'island_tree_01'
   | 'island_tree_02'
   | 'rock_01'
@@ -33,6 +36,9 @@ const SLOT_LABELS: Partial<Record<ModelSlot, string>> = {
   dragonfly: 'Model capung 1:1',
   pohon_nangka: 'Pohon nangka',
   kampung_90s_kit: 'Properti Kampung RT 04',
+  kampung_farm_shop_pack: 'Aset ladang, ayam & warung 3D',
+  kampung_architecture_pack: 'Bangunan & warung kampung 3D',
+  pasar_90s_pack: 'Suasana Pasar Sore 90-an 3D',
   island_tree_01: 'Pepohonan kampung',
   island_tree_02: 'Pepohonan belakang',
   rock_01: 'Batu kolam',

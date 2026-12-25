@@ -29,6 +29,26 @@ export class VfxSystem {
   private readonly trailMesh: THREE.Mesh;
   private trailAlpha = 0;
 
+  // Expanding 3D Impact Shockwave Rings on Catch / Golden Bounty / Fever
+  private readonly impactRings: {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    age: number;
+    maxAge: number;
+    maxScale: number;
+  }[] = [];
+
+  // Lunge Dash Dust Puff pool (zero-alloc InstancedMesh!)
+  private readonly dustInst: THREE.InstancedMesh;
+  private readonly dustPuffs: {
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    age: number;
+    maxAge: number;
+  }[] = [];
+  private readonly dustMax = 18;
+  private readonly zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+
   private readonly dummy = new THREE.Object3D();
   private readonly tmpVec = new THREE.Vector3();
 
@@ -129,6 +149,65 @@ export class VfxSystem {
     this.trailMesh = new THREE.Mesh(this.trailGeo, this.trailMat);
     this.trailMesh.frustumCulled = false;
     this.group.add(this.trailMesh);
+
+    // 4. Pre-allocated 3D Impact Shockwave Rings (catch / perfect / fever burst)
+    const ringGeo = new THREE.RingGeometry(0.14, 0.24, 28);
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(2.2, 1.8, 0.6),
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.impactRings.push({ mesh, mat, age: 1, maxAge: 0.45, maxScale: 3.5 });
+    }
+
+    // 5. Lunge Dash Dust Puff InstancedMesh
+    const dustGeo = new THREE.SphereGeometry(0.16, 7, 5);
+    const dustMat = new THREE.MeshBasicMaterial({
+      color: 0xfde6c4,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this.dustInst = new THREE.InstancedMesh(dustGeo, dustMat, this.dustMax);
+    this.dustInst.frustumCulled = false;
+    for (let i = 0; i < this.dustMax; i++) {
+      this.dustInst.setMatrixAt(i, this.zeroMat);
+    }
+    this.dustInst.instanceMatrix.needsUpdate = true;
+    this.group.add(this.dustInst);
+  }
+
+  public spawnCatchRing(pos: THREE.Vector3, colorHex: number, isBig = false): void {
+    const slot = this.impactRings.find((r) => r.age >= r.maxAge) ?? this.impactRings[0];
+    slot.mesh.position.copy(pos);
+    slot.mesh.rotation.set(Math.PI * 0.5, 0, 0);
+    slot.mat.color.setHex(colorHex).multiplyScalar(isBig ? 2.4 : 1.8);
+    slot.age = 0;
+    slot.maxAge = isBig ? 0.56 : 0.38;
+    slot.maxScale = isBig ? 6.5 : 3.8;
+    slot.mesh.visible = true;
+  }
+
+  public spawnLungeDust(pos: THREE.Vector3): void {
+    for (let i = 0; i < 6; i++) {
+      if (this.dustPuffs.length >= this.dustMax) this.dustPuffs.shift();
+      const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.6;
+      const spd = 0.8 + Math.random() * 1.1;
+      this.dustPuffs.push({
+        pos: new THREE.Vector3(pos.x, pos.y + 0.14, pos.z),
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 0.5 + Math.random() * 0.6, Math.sin(ang) * spd),
+        age: 0,
+        maxAge: 0.36 + Math.random() * 0.18,
+      });
+    }
   }
 
   public update(
@@ -137,8 +216,10 @@ export class VfxSystem {
     dayProgress: number,
     stickTipPos: THREE.Vector3,
     isSwinging: boolean,
+    feverActive = false,
   ): void {
-    // Update drifting golden pollen
+    // Update drifting golden pollen (glows brighter during Fever!)
+    (this.pollenInst.material as THREE.MeshBasicMaterial).opacity = feverActive ? 0.68 : 0.38;
     for (let i = 0; i < this.pollenCount; i++) {
       const p = this.pollenSeeds[i];
       this.dummy.position.set(
@@ -196,5 +277,43 @@ export class VfxSystem {
       }
       attr.needsUpdate = true;
     }
+
+    // Update 3D impact shockwave rings
+    for (const r of this.impactRings) {
+      if (r.age >= r.maxAge) continue;
+      r.age += dt;
+      const t = Math.min(1, r.age / r.maxAge);
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      r.mesh.scale.setScalar(0.5 + easeOut * r.maxScale);
+      r.mat.opacity = (1 - t) * 0.82;
+      if (t >= 1) r.mesh.visible = false;
+    }
+
+    // Update lunge dust puffs
+    for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
+      const p = this.dustPuffs[i];
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        this.dustPuffs.splice(i, 1);
+      } else {
+        p.pos.addScaledVector(p.vel, dt);
+        p.vel.multiplyScalar(0.92);
+      }
+    }
+    for (let i = 0; i < this.dustMax; i++) {
+      const p = this.dustPuffs[i];
+      if (!p) {
+        this.dustInst.setMatrixAt(i, this.zeroMat);
+      } else {
+        const t = p.age / p.maxAge;
+        const sc = (1 - t) * (0.7 + t * 1.4);
+        this.dummy.position.copy(p.pos);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(Math.max(0.01, sc));
+        this.dummy.updateMatrix();
+        this.dustInst.setMatrixAt(i, this.dummy.matrix);
+      }
+    }
+    this.dustInst.instanceMatrix.needsUpdate = true;
   }
 }

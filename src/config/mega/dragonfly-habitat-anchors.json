@@ -38,10 +38,36 @@
         16,
         4
       ],
-      "radius": 6.5,
+      "radius": 7.5,
       "preferredSpecies": [
         "capung_hijau_raksasa",
         "capung_emas"
+      ]
+    },
+    "ladang_sayur_timur": {
+      "centerXZ": [
+        22.2,
+        8.2
+      ],
+      "radius": 6.5,
+      "preferredSpecies": [
+        "merah",
+        "hijau",
+        "api",
+        "macan"
+      ]
+    },
+    "ladang_selatan": {
+      "centerXZ": [
+        1.0,
+        18.2
+      ],
+      "radius": 7.5,
+      "preferredSpecies": [
+        "kuning",
+        "api",
+        "hijau",
+        "raksasa"
       ]
     }
   }

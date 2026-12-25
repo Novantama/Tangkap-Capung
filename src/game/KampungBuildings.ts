@@ -83,6 +83,19 @@ export class KampungBuildings {
   private readonly plantGeo3 = buildCrossedPlantGeo(0.68, 0.64, 3);
   private readonly facadeCache = new Map<string, THREE.MeshStandardMaterial>();
   private readonly getHeight: (x: number, z: number) => number;
+  private readonly shopGlbAnchors: {
+    name: string;
+    parent: THREE.Group;
+    pos: THREE.Vector3;
+    rotY: number;
+    scale: number;
+    fallback: THREE.Object3D;
+  }[] = [];
+  private readonly buildingGlbSlots: { glbName: string; holder: THREE.Group }[] = [];
+  private readonly porchPotSlots: { holder: THREE.Group; x: number; z: number; rotY: number }[] = [];
+  private readonly gangSignSlots: { group: THREE.Group; x: number; y: number; z: number; rotY: number }[] = [];
+  private readonly fallbackBgGroup = new THREE.Group();
+  private readonly bgHouseSpots: [number, number, number][] = [];
 
   constructor(getHeight: (x: number, z: number) => number) {
     this.getHeight = getHeight;
@@ -274,7 +287,56 @@ export class KampungBuildings {
     this.buildGangSignpostsAndUmbul();
     this.buildClothesline90s();
     this.buildPondWarningSign();
+    this.buildExtraShops90s();
     this.buildBackgroundCluster();
+  }
+
+  private createSignCanvasTexture(
+    title: string,
+    subtitle: string,
+    bgHex: string,
+    borderHex: string,
+    titleHex: string,
+  ): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 192;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 512, 192);
+    ctx.strokeStyle = borderHex;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(12, 12, 488, 168);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = titleHex;
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText(title, 256, 74);
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText(subtitle, 256, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  private createStripedAwningTexture(colorA: string, colorB: string): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    const stripes = 8;
+    const sw = c.width / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? colorA : colorB;
+      ctx.fillRect(i * sw, 0, sw, c.height);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
   }
 
   private getFacadeMaterial(facadePath: string, buildingId?: string): THREE.MeshStandardMaterial {
@@ -621,6 +683,72 @@ export class KampungBuildings {
       bench.position.set(0.35, 0.21, 0.92);
       bench.castShadow = true;
       warung.add(bench);
+
+      // A-frame chalk menu board beside Warung Bu Siti bench
+      const menuGroup = new THREE.Group();
+      menuGroup.position.set(2.35, 0.48, d * 0.5 + terraceD + 0.52);
+      menuGroup.rotation.y = -0.35;
+      const menuTex = this.createSignCanvasTexture(
+        'WARUNG BU SITI',
+        'ES LILIN Rp 200 • GORENGAN • MIE REBUS',
+        '#1f2937',
+        '#d97706',
+        '#fde68a',
+      );
+      const boardFace = new THREE.Mesh(
+        new THREE.BoxGeometry(0.92, 0.62, 0.04),
+        [
+          this.teakPostMat,
+          this.teakPostMat,
+          this.teakPostMat,
+          this.teakPostMat,
+          new THREE.MeshStandardMaterial({ map: menuTex, roughness: 0.78 }),
+          this.teakPostMat,
+        ],
+      );
+      boardFace.position.y = 0.26;
+      boardFace.rotation.x = -0.14;
+      boardFace.castShadow = true;
+      menuGroup.add(boardFace);
+      const legBack = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.72, 0.03), this.teakPostMat);
+      legBack.position.set(0, 0.20, -0.16);
+      legBack.rotation.x = 0.24;
+      menuGroup.add(legBack);
+      holder.add(menuGroup);
+
+      // Blue plastic water gallon & red soda crate on right terrace corner
+      const gallon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.16, 0.48, 10),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.22, transparent: true, opacity: 0.85 }),
+      );
+      gallon.position.set(w * 0.34, 0.66, d * 0.5 + terraceD * 0.62);
+      gallon.castShadow = true;
+      holder.add(gallon);
+      this.shopGlbAnchors.push({
+        name: 'GalonAir',
+        parent: holder,
+        pos: new THREE.Vector3(w * 0.34, 0.43, d * 0.5 + terraceD * 0.62),
+        rotY: 0.3,
+        scale: 1.0,
+        fallback: gallon,
+      });
+
+      const crate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.48, 0.28, 0.34),
+        new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.65 }),
+      );
+      crate.position.set(w * 0.34 - 0.52, 0.56, d * 0.5 + terraceD * 0.62);
+      crate.castShadow = true;
+      holder.add(crate);
+      this.shopGlbAnchors.push({
+        name: 'KratBotol90s',
+        parent: holder,
+        pos: new THREE.Vector3(w * 0.34 - 0.52, 0.43, d * 0.5 + terraceD * 0.62),
+        rotY: -0.15,
+        scale: 1.0,
+        fallback: crate,
+      });
+
       holder.add(warung);
     }
 
@@ -642,9 +770,18 @@ export class KampungBuildings {
 
       const wp = new THREE.Vector3(px, 0.78, pz).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
       this.porchFlowerPerches.push(new THREE.Vector3(x + wp.x, gy + wp.y, z + wp.z));
+      this.porchPotSlots.push({ holder, x: px, z: pz, rotY: idx * 0.9 + pIdx * 1.4 });
     });
 
     this.group.add(holder);
+    const glbName = isWarung
+      ? 'WarungBuSiti'
+      : spec.id === 'rumah_04'
+        ? 'RumahBiruNako'
+        : spec.roofType === 'pelana'
+          ? 'RumahHijauPelana'
+          : 'RumahKremLimasan';
+    this.buildingGlbSlots.push({ glbName, holder });
 
     // Full-depth world-space AABB collider covering body, front terrace, pillars, pots & Warung counter
     const fwdOffset = terraceD * 0.55 + (isWarung ? 0.25 : 0.08);
@@ -743,9 +880,11 @@ export class KampungBuildings {
     const prHalo = new THREE.Sprite(prHaloMat);
     prHalo.position.copy(bulb.position);
     prHalo.scale.set(1.35, 1.35, 1);
+    prHalo.userData.keepOnArchUpgrade = true;
     g.add(prHalo);
 
     this.group.add(g);
+    this.buildingGlbSlots.push({ glbName: 'PosRondaRT04', holder: g });
     this.solidBoxes.push({ minX: x - 1.55, maxX: x + 1.55, minZ: z - 1.55, maxZ: z + 1.55 });
   }
 
@@ -809,6 +948,7 @@ export class KampungBuildings {
     });
 
     this.group.add(g);
+    this.buildingGlbSlots.push({ glbName: 'MushollaAlIkhlas', holder: g });
   }
 
   private makeBackedSignMesh(decalPath: string, width: number, height: number): THREE.Group {
@@ -842,15 +982,19 @@ export class KampungBuildings {
     openings.forEach((op, idx) => {
       const [gx, gz] = op.posXZ;
       const gy = this.getHeight(gx, gz);
+      const sg = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.35, 7), this.teakPostMat);
       post.position.set(gx, gy + 1.15, gz);
       post.castShadow = true;
-      this.group.add(post);
+      sg.add(post);
 
       const board = this.makeBackedSignMesh(op.decal, 1.15, 0.42);
+      const rotY = idx === 0 ? 0.08 : 1.38;
       board.position.set(gx, gy + 2.05, gz + 0.04);
-      board.rotation.y = idx === 0 ? 0.08 : 1.38;
-      this.group.add(board);
+      board.rotation.y = rotY;
+      sg.add(board);
+      this.group.add(sg);
+      this.gangSignSlots.push({ group: sg, x: gx, y: gy, z: gz, rotY });
       this.poleColliders.push({ x: gx, z: gz, radius: 0.22 });
     });
 
@@ -941,15 +1085,455 @@ export class KampungBuildings {
     this.poleColliders.push({ x: sx, z: sz, radius: 0.22 });
   }
 
+  private addShopSolidBox(x: number, z: number, rotY: number, fullW: number, fullD: number, fwdOffset: number): void {
+    const cx = x + Math.sin(rotY) * fwdOffset;
+    const cz = z + Math.cos(rotY) * fwdOffset;
+    const cosR = Math.abs(Math.cos(rotY));
+    const sinR = Math.abs(Math.sin(rotY));
+    const effW = fullW * cosR + fullD * sinR;
+    const effD = fullW * sinR + fullD * cosR;
+    this.solidBoxes.push({
+      minX: cx - effW * 0.5,
+      maxX: cx + effW * 0.5,
+      minZ: cz - effD * 0.5,
+      maxZ: cz + effD * 0.5,
+    });
+  }
+
+  private addPorchBulb(holder: THREE.Group, x: number, y: number, z: number): void {
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0c4,
+      emissive: 0xffc759,
+      emissiveIntensity: 0.08,
+      roughness: 0.15,
+    });
+    this.porchLampMats.push(lampMat);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 5), this.teakPostMat);
+    cord.position.set(x, y + 0.17, z);
+    holder.add(cord);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), lampMat);
+    bulb.position.set(x, y, z);
+    holder.add(bulb);
+    const haloMat = new THREE.SpriteMaterial({
+      map: this.lampHaloTex,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.0,
+    });
+    this.porchHaloMats.push(haloMat);
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.copy(bulb.position);
+    halo.scale.set(1.35, 1.35, 1);
+    halo.userData.keepOnArchUpgrade = true;
+    holder.add(halo);
+  }
+
+  private addPorchPot(
+    holder: THREE.Group,
+    px: number,
+    pz: number,
+    worldX: number,
+    worldY: number,
+    worldZ: number,
+    rotY: number,
+    variant: number,
+  ): void {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.14, 0.30, 8), this.potMat);
+    pot.position.set(px, 0.15, pz);
+    pot.castShadow = true;
+    holder.add(pot);
+    const matIdx = variant % this.plantMats.length;
+    const plant = new THREE.Mesh(matIdx === 1 ? this.plantGeo3 : this.plantGeo2, this.plantMats[matIdx]);
+    plant.position.set(px, 0.26, pz);
+    plant.rotation.y = variant * 1.1;
+    holder.add(plant);
+    const wp = new THREE.Vector3(px, 0.78, pz).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+    this.porchFlowerPerches.push(new THREE.Vector3(worldX + wp.x, worldY + wp.y, worldZ + wp.z));
+    this.porchPotSlots.push({ holder, x: px, z: pz, rotY: variant * 1.1 });
+  }
+
+  private buildExtraShops90s(): void {
+    // 1. Toko Sembako & Es Lilin Pak Haji (Northeast road corner)
+    {
+      const x = 24.5;
+      const z = -16.5;
+      const rotY = THREE.MathUtils.degToRad(-22);
+      const gy = this.getHeight(x, z);
+      const w = 6.2;
+      const d = 4.6;
+      const wallH = 2.85;
+      const terraceD = 1.65;
+      const holder = new THREE.Group();
+      holder.position.set(x, gy, z);
+      holder.rotation.y = rotY;
+
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: this.weatheredPlasterTex,
+        normalMap: this.plasterNormalTex,
+        color: 0xd4e2cf,
+        roughness: 0.90,
+      });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 1.35, d + terraceD + 0.5), this.stonePlinthMat);
+      plinth.position.set(0, -0.34, terraceD * 0.5);
+      plinth.receiveShadow = true;
+      holder.add(plinth);
+      const terrace = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.14, terraceD + 0.35), this.terraceMats[1]);
+      terrace.position.set(0, 0.36, d * 0.5 + terraceD * 0.5);
+      terrace.receiveShadow = true;
+      holder.add(terrace);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, d), wallMat);
+      body.position.set(0, 0.32 + wallH * 0.5, 0);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      holder.add(body);
+
+      // Folding wooden plank doors (pintu lipat kayu)
+      const doorMat = new THREE.MeshStandardMaterial({ color: 0x3b6e58, roughness: 0.72 });
+      for (let i = -2; i <= 2; i++) {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.15, 0.08), doorMat);
+        panel.position.set(i * 0.72, 1.44, d * 0.5 + 0.05);
+        holder.add(panel);
+      }
+
+      // Clay limasan roof + blue-and-white striped zinc awning
+      const roofGeo = new THREE.ConeGeometry(1, 2.0, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      const roof = new THREE.Mesh(roofGeo, this.clayRoofMat);
+      roof.scale.set((w + 1.1) * 0.78, 1, (d + terraceD + 1.0) * 0.78);
+      roof.position.set(0, 0.32 + wallH + 0.92, terraceD * 0.35);
+      roof.castShadow = true;
+      holder.add(roof);
+
+      const awningMat = new THREE.MeshStandardMaterial({
+        map: this.createStripedAwningTexture('#1d4ed8', '#f8fafc'),
+        roughness: 0.52,
+        side: THREE.DoubleSide,
+      });
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.06, 1.85), awningMat);
+      awning.position.set(0, 2.58, d * 0.5 + terraceD * 0.62);
+      awning.rotation.x = 0.28;
+      awning.castShadow = true;
+      holder.add(awning);
+
+      // Signboard
+      const signTex = this.createSignCanvasTexture(
+        'TOKO SEMBAKO PAK HAJI',
+        'BERAS • GULA • ES LILIN • JAJANAN',
+        '#1e3a8a',
+        '#fbbf24',
+        '#fef08a',
+      );
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 0.85, 0.08),
+        [
+          this.teakPostMat, this.teakPostMat, this.teakPostMat, this.teakPostMat,
+          new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.62 }), this.teakPostMat,
+        ],
+      );
+      sign.position.set(0, 3.06, d * 0.5 + terraceD + 0.72);
+      sign.castShadow = true;
+      holder.add(sign);
+
+      // 3 stacked burlap rice sacks (karung beras) + red soda crate
+      const sackMat = new THREE.MeshStandardMaterial({ color: 0xc2a273, roughness: 0.92 });
+      [
+        [-1.95, 0.43, d * 0.5 + 0.65, 0.1],
+        [-1.32, 0.43, d * 0.5 + 0.68, -0.18],
+        [-1.65, 0.80, d * 0.5 + 0.60, 0.24],
+      ].forEach(([sx, sy, sz, sr]) => {
+        const sack = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), sackMat);
+        sack.scale.set(0.85, 0.72, 1.15);
+        sack.position.set(sx, sy + 0.14, sz);
+        sack.rotation.y = sr;
+        sack.castShadow = true;
+        holder.add(sack);
+        this.shopGlbAnchors.push({
+          name: 'KarungBeras',
+          parent: holder,
+          pos: new THREE.Vector3(sx, sy, sz),
+          rotY: sr,
+          scale: 0.92,
+          fallback: sack,
+        });
+      });
+      const crate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.30, 0.36),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.60 }),
+      );
+      crate.position.set(1.85, 0.57, d * 0.5 + 0.72);
+      crate.castShadow = true;
+      holder.add(crate);
+      this.shopGlbAnchors.push({
+        name: 'KratBotol90s',
+        parent: holder,
+        pos: new THREE.Vector3(1.85, 0.43, d * 0.5 + 0.72),
+        rotY: 0.12,
+        scale: 1.05,
+        fallback: crate,
+      });
+
+      // Colorful hanging sachet rencengan strips
+      [0xef4444, 0x2563eb, 0xf59e0b].forEach((sc, si) => {
+        for (let pk = 0; pk < 4; pk++) {
+          const pkt = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.16, 0.03),
+            new THREE.MeshStandardMaterial({ color: sc, roughness: 0.45 }),
+          );
+          pkt.position.set(0.85 + si * 0.24, 2.38 - pk * 0.18, d * 0.5 + terraceD * 0.86);
+          holder.add(pkt);
+        }
+      });
+
+      this.addPorchBulb(holder, 0, 2.42, d * 0.5 + terraceD * 0.62);
+      this.addPorchPot(holder, -w * 0.44, d * 0.5 + terraceD + 0.26, x, gy, z, rotY, 0);
+      this.addPorchPot(holder, w * 0.44, d * 0.5 + terraceD + 0.26, x, gy, z, rotY, 1);
+
+      this.group.add(holder);
+      this.buildingGlbSlots.push({ glbName: 'TokoSembakoPakHaji', holder });
+      this.addShopSolidBox(x, z, rotY, w + 0.5, d + terraceD + 0.65, terraceD * 0.55);
+    }
+
+    // 2. Warung Kopi & Gorengan Mbak Yati (Southwest corner facing pond & south patch)
+    {
+      const x = -16.5;
+      const z = 19.5;
+      const rotY = THREE.MathUtils.degToRad(162);
+      const gy = this.getHeight(x, z);
+      const w = 5.4;
+      const d = 3.8;
+      const wallH = 2.6;
+      const holder = new THREE.Group();
+      holder.position.set(x, gy, z);
+      holder.rotation.y = rotY;
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.9, d + 1.4), this.stonePlinthMat);
+      plinth.position.set(0, -0.22, 0.5);
+      plinth.receiveShadow = true;
+      holder.add(plinth);
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.12, d + 1.3), this.terraceMats[2]);
+      floor.position.set(0, 0.28, 0.5);
+      floor.receiveShadow = true;
+      holder.add(floor);
+
+      // Woven bamboo back & side walls (open front!)
+      const bambooWallMat = this.getFacadeMaterial('assets/ultimate/surfaces/05_warung_bilik_bambu.jpg');
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, 0.14), bambooWallMat);
+      backWall.position.set(0, 0.28 + wallH * 0.5, -d * 0.5);
+      backWall.castShadow = true;
+      holder.add(backWall);
+      [-w * 0.5, w * 0.5].forEach((sx) => {
+        const sideW = new THREE.Mesh(new THREE.BoxGeometry(0.14, wallH, d), bambooWallMat);
+        sideW.position.set(sx, 0.28 + wallH * 0.5, 0);
+        sideW.castShadow = true;
+        holder.add(sideW);
+      });
+
+      // Front teak posts & zinc overhang roof
+      [-w * 0.46, w * 0.46].forEach((px) => {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, wallH, 0.14), this.teakPostMat);
+        p.position.set(px, 0.28 + wallH * 0.5, d * 0.5 + 0.45);
+        p.castShadow = true;
+        holder.add(p);
+      });
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.9, 0.12, d + 1.85), this.zincRoofMat);
+      roof.position.set(0, 0.28 + wallH + 0.22, 0.28);
+      roof.rotation.x = 0.14;
+      roof.castShadow = true;
+      holder.add(roof);
+
+      // Wooden counter, glass gorengan case, kettle & enamel mugs
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.88, 0.68), this.teakPostMat);
+      counter.position.set(-0.3, 0.72, d * 0.5 - 0.12);
+      counter.castShadow = true;
+      holder.add(counter);
+
+      const fallbackEtalase = new THREE.Group();
+      const glassBox = new THREE.Mesh(
+        new THREE.BoxGeometry(1.18, 0.52, 0.44),
+        new THREE.MeshStandardMaterial({
+          color: 0xe0f2fe,
+          roughness: 0.08,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+        }),
+      );
+      glassBox.position.set(-0.85, 1.42, d * 0.5 - 0.12);
+      fallbackEtalase.add(glassBox);
+      // Golden gorengan fritters inside case
+      const fritterMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.72 });
+      for (let i = 0; i < 6; i++) {
+        const f = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 0.12), fritterMat);
+        f.position.set(-1.2 + (i % 3) * 0.32, 1.24 + Math.floor(i / 3) * 0.14, d * 0.5 - 0.12);
+        fallbackEtalase.add(f);
+      }
+      holder.add(fallbackEtalase);
+      this.shopGlbAnchors.push({
+        name: 'EtalaseGorengan',
+        parent: holder,
+        pos: new THREE.Vector3(-0.85, 1.16, d * 0.5 - 0.12),
+        rotY: 0,
+        scale: 1.0,
+        fallback: fallbackEtalase,
+      });
+      // Kettle & mugs
+      const kettle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.10, 0.12, 0.24, 8),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.82, roughness: 0.25 }),
+      );
+      kettle.position.set(0.32, 1.28, d * 0.5 - 0.12);
+      holder.add(kettle);
+      [0x22c55e, 0xeab308, 0x3b82f6].forEach((mc, mi) => {
+        const mug = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.045, 0.042, 0.09, 7),
+          new THREE.MeshStandardMaterial({ color: mc, roughness: 0.35 }),
+        );
+        mug.position.set(0.62 + mi * 0.16, 1.21, d * 0.5 - 0.04);
+        holder.add(mug);
+      });
+
+      // 2 seating benches
+      [-0.85, 1.05].forEach((bx) => {
+        const bench = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.40, 0.38), this.woodBeamMat);
+        bench.position.set(bx, 0.48, d * 0.5 + 0.72);
+        bench.castShadow = true;
+        holder.add(bench);
+      });
+
+      // Signboard
+      const signTex = this.createSignCanvasTexture(
+        'WARUNG KOPI MBAK YATI',
+        'KOPI TUBRUK • GORENGAN • TEH MANIS',
+        '#78350f',
+        '#fcd34d',
+        '#fef3c7',
+      );
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(2.9, 0.74, 0.07),
+        [
+          this.teakPostMat, this.teakPostMat, this.teakPostMat, this.teakPostMat,
+          new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.65 }), this.teakPostMat,
+        ],
+      );
+      sign.position.set(0, 2.68, d * 0.5 + 1.28);
+      sign.castShadow = true;
+      holder.add(sign);
+
+      this.addPorchBulb(holder, 0, 2.48, d * 0.5 + 0.15);
+      this.addPorchPot(holder, w * 0.42, d * 0.5 + 0.85, x, gy, z, rotY, 2);
+
+      this.group.add(holder);
+      this.buildingGlbSlots.push({ glbName: 'WarungKopiMbakYati', holder });
+      this.addShopSolidBox(x, z, rotY, w + 0.5, d + 1.85, 0.35);
+    }
+
+    // 3. Toko Mainan & Alat Tulis 90-an (Northwest corner beside rumah_01)
+    {
+      const x = -24.8;
+      const z = -14.8;
+      const rotY = THREE.MathUtils.degToRad(32);
+      const gy = this.getHeight(x, z);
+      const w = 4.6;
+      const d = 3.8;
+      const wallH = 2.65;
+      const holder = new THREE.Group();
+      holder.position.set(x, gy, z);
+      holder.rotation.y = rotY;
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 1.0, d + 1.2), this.stonePlinthMat);
+      plinth.position.set(0, -0.22, 0.4);
+      plinth.receiveShadow = true;
+      holder.add(plinth);
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(w, wallH, d),
+        new THREE.MeshStandardMaterial({
+          map: this.weatheredPlasterTex,
+          color: 0xf4dfb6,
+          roughness: 0.88,
+        }),
+      );
+      body.position.set(0, 0.28 + wallH * 0.5, 0);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      holder.add(body);
+
+      const roofGeo = new THREE.ConeGeometry(1, 1.65, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      const roof = new THREE.Mesh(roofGeo, this.clayRoofMat);
+      roof.scale.set((w + 0.9) * 0.78, 1, (d + 1.0) * 0.78);
+      roof.position.set(0, 0.28 + wallH + 0.78, 0.15);
+      roof.castShadow = true;
+      holder.add(roof);
+
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.1, 0.06, 1.45),
+        new THREE.MeshStandardMaterial({
+          map: this.createStripedAwningTexture('#dc2626', '#fef3c7'),
+          roughness: 0.55,
+          side: THREE.DoubleSide,
+        }),
+      );
+      awning.position.set(0, 2.38, d * 0.5 + 0.65);
+      awning.rotation.x = 0.3;
+      awning.castShadow = true;
+      holder.add(awning);
+
+      // Wooden shutter window + toy kite rack
+      const shutter = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 1.4, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.78 }),
+      );
+      shutter.position.set(0, 1.38, d * 0.5 + 0.04);
+      holder.add(shutter);
+
+      const kiteCols = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981];
+      kiteCols.forEach((kc, ki) => {
+        const kite = new THREE.Mesh(
+          new THREE.BoxGeometry(0.32, 0.42, 0.02),
+          new THREE.MeshStandardMaterial({ color: kc, roughness: 0.55 }),
+        );
+        kite.position.set(-1.35 + ki * 0.88, 1.55, d * 0.5 + 0.42);
+        kite.rotation.z = Math.PI * 0.25;
+        holder.add(kite);
+      });
+
+      const signTex = this.createSignCanvasTexture(
+        'TOKO MAINAN & ATK',
+        'LAYANGAN • KELERENG • BUKU TULIS',
+        '#991b1b',
+        '#fde68a',
+        '#fef08a',
+      );
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(2.65, 0.72, 0.07),
+        [
+          this.teakPostMat, this.teakPostMat, this.teakPostMat, this.teakPostMat,
+          new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.62 }), this.teakPostMat,
+        ],
+      );
+      sign.position.set(0, 2.86, d * 0.5 + 0.82);
+      sign.castShadow = true;
+      holder.add(sign);
+
+      this.addPorchBulb(holder, 0, 2.25, d * 0.5 + 0.55);
+      this.group.add(holder);
+      this.buildingGlbSlots.push({ glbName: 'TokoMainan90s', holder });
+      this.addShopSolidBox(x, z, rotY, w + 0.5, d + 1.4, 0.3);
+    }
+  }
+
   private buildBackgroundCluster(): void {
     const spots: [number, number, number, number][] = [
-      [-15.5, -28.5, 0.25, 0x9e927f],
-      [2.5, -29.0, -0.18, 0x8d9b89],
-      [19.0, -26.0, -0.35, 0xa39582],
-      [-29.5, -9.5, 1.4, 0x87989e],
-      [-28.5, 5.5, 1.62, 0x999284],
-      [-20.0, -35.0, 0.1, 0x9b907e],
-      [5.5, -36.5, -0.25, 0x8a9787],
+      [-18.5, -36.5, 0.25, 0x9e927f],
+      [3.5, -38.0, -0.18, 0x8d9b89],
+      [28.5, -36.0, -0.35, 0xa39582],
+      [-37.5, -10.5, 1.4, 0x87989e],
+      [-36.5, 8.5, 1.62, 0x999284],
+      [38.0, -6.5, -1.45, 0x9c8e7c],
+      [37.5, 12.5, -1.62, 0x8c9b88],
+      [-22.0, -44.0, 0.1, 0x9b907e],
+      [9.5, -45.5, -0.25, 0x8a9787],
     ];
 
     const wallGeo = new THREE.BoxGeometry(6.4, 2.9, 5.0);
@@ -985,7 +1569,167 @@ export class KampungBuildings {
     bgWallsInst.instanceMatrix.needsUpdate = true;
     if (bgWallsInst.instanceColor) bgWallsInst.instanceColor.needsUpdate = true;
     bgRoofsInst.instanceMatrix.needsUpdate = true;
-    this.group.add(bgWallsInst, bgRoofsInst);
+    for (const [x, z, rotY] of spots) this.bgHouseSpots.push([x, z, rotY]);
+    this.fallbackBgGroup.add(bgWallsInst, bgRoofsInst);
+    this.group.add(this.fallbackBgGroup);
+  }
+
+  public attachArchitectureGlbPack(packScene: THREE.Object3D): void {
+    // 1. Swap all 9 hero buildings/shops/landmarks + Musholla with Blender 5.3 GLBs
+    for (const slot of this.buildingGlbSlots) {
+      const src = packScene.getObjectByName(slot.glbName);
+      if (!src) continue;
+      for (const child of slot.holder.children) {
+        if (!child.userData.keepOnArchUpgrade) child.visible = false;
+      }
+      const clone = src.clone(true);
+      clone.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        m.castShadow = slot.glbName !== 'MushollaAlIkhlas';
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.envMapIntensity = 0.65;
+            if (mat.name.includes('PorchBulbGlow') && !this.porchLampMats.includes(mat)) {
+              this.porchLampMats.push(mat);
+            } else if (mat.name.includes('MushollaWindowGlow') && !this.mushollaGlowMats.includes(mat)) {
+              this.mushollaGlowMats.push(mat);
+            }
+          }
+        }
+      });
+      clone.userData.isArchGlb = true;
+      slot.holder.add(clone);
+    }
+
+    // 2. Replace porch pots with sculpted Blender PotTanamanTeras GLB
+    const potSrc = packScene.getObjectByName('PotTanamanTeras');
+    if (potSrc) {
+      for (const slot of this.porchPotSlots) {
+        const clone = potSrc.clone(true);
+        clone.position.set(slot.x, 0, slot.z);
+        clone.rotation.y = slot.rotY;
+        clone.traverse((obj) => {
+          if (!(obj as THREE.Mesh).isMesh) return;
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+        });
+        clone.userData.keepOnArchUpgrade = true;
+        slot.holder.add(clone);
+      }
+    }
+
+    // 3. Replace Gang Melati signposts with PapanGangKampung GLB
+    const gangSrc = packScene.getObjectByName('PapanGangKampung');
+    if (gangSrc) {
+      for (const s of this.gangSignSlots) {
+        s.group.visible = false;
+        const clone = gangSrc.clone(true);
+        clone.position.set(s.x, s.y, s.z);
+        clone.rotation.y = s.rotY;
+        clone.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            (obj as THREE.Mesh).castShadow = true;
+            (obj as THREE.Mesh).receiveShadow = true;
+          }
+        });
+        this.group.add(clone);
+      }
+    }
+
+    // 4. Instance RumahLatarKampung across all distant background village spots
+    const bgSrc = packScene.getObjectByName('RumahLatarKampung');
+    if (bgSrc && this.bgHouseSpots.length > 0) {
+      this.fallbackBgGroup.visible = false;
+      const clone = bgSrc.clone(true);
+      clone.position.set(0, 0, 0);
+      clone.rotation.set(0, 0, 0);
+      clone.scale.setScalar(1);
+      clone.updateMatrixWorld(true);
+      const parts: { geo: THREE.BufferGeometry; mat: THREE.Material | THREE.Material[]; localMat: THREE.Matrix4 }[] = [];
+      clone.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          parts.push({ geo: m.geometry, mat: m.material, localMat: m.matrixWorld.clone() });
+        }
+      });
+      const dummy = new THREE.Object3D();
+      const combined = new THREE.Matrix4();
+      for (const part of parts) {
+        const inst = new THREE.InstancedMesh(part.geo, part.mat, this.bgHouseSpots.length);
+        inst.receiveShadow = true;
+        this.bgHouseSpots.forEach(([x, z, rotY], i) => {
+          dummy.position.set(x, this.getHeight(x, z), z);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          combined.multiplyMatrices(dummy.matrix, part.localMat);
+          inst.setMatrixAt(i, combined);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        this.group.add(inst);
+      }
+    }
+  }
+
+  public attachShopGlbPack(packScene: THREE.Object3D): SolidBox[] {
+    const addedBoxes: SolidBox[] = [];
+
+    for (const anchor of this.shopGlbAnchors) {
+      const src = packScene.getObjectByName(anchor.name);
+      if (!src) continue;
+      anchor.fallback.visible = false;
+      const clone = src.clone(true);
+      clone.position.copy(anchor.pos);
+      clone.rotation.set(0, anchor.rotY, 0);
+      clone.scale.setScalar(anchor.scale);
+      clone.userData.keepOnArchUpgrade = true;
+      clone.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.envMapIntensity = 0.72;
+          }
+        }
+      });
+      anchor.parent.add(clone);
+    }
+
+    // Bonus centerpiece: Iconic 1990s Gerobak Bakso & Mie Ayam parked beside kampung road!
+    const gerobakSrc = packScene.getObjectByName('GerobakBakso90s');
+    if (gerobakSrc) {
+      const gx = 11.6;
+      const gz = -11.4;
+      const gy = this.getHeight(gx, gz);
+      const g = gerobakSrc.clone(true);
+      g.position.set(gx, gy, gz);
+      g.rotation.y = -0.35;
+      g.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.envMapIntensity = 0.72;
+          }
+        }
+      });
+      this.group.add(g);
+      const box: SolidBox = { minX: 10.7, maxX: 12.5, minZ: -12.1, maxZ: -10.7 };
+      this.solidBoxes.push(box);
+      addedBoxes.push(box);
+    }
+
+    return addedBoxes;
   }
 
   public update(elapsedTime: number, dayProgress: number, windActive: boolean): void {

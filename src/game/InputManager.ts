@@ -10,12 +10,17 @@ function applyRadialDeadzone(x: number, y: number, deadzone: number): [number, n
   return [nx, ny, scaled];
 }
 
+function clampDragDelta(v: number, maxPx = 65): number {
+  return Math.max(-maxPx, Math.min(maxPx, v));
+}
+
 export class InputManager {
   private keys = new Set<string>();
   private catchQueued = false;
   private catchHeld = false;
   private catchReleased = false;
   private dipQueued = false;
+  private lungeQueued = false;
   private cameraYawDelta = 0;
   private cameraPitchDelta = 0;
 
@@ -41,6 +46,7 @@ export class InputManager {
   // Gamepad previous button states for edge triggers
   private prevGamepadCatch = false;
   private prevGamepadDip = false;
+  private prevGamepadLunge = false;
   private prevGamepadPhoto = false;
   private prevGamepadBook = false;
   private prevGamepadPause = false;
@@ -59,6 +65,7 @@ export class InputManager {
   private joyBase: HTMLElement | null = null;
 
   public onToggleBook?: () => void;
+  public onToggleShop?: () => void;
   public onToggleDebug?: () => void;
   public onTogglePortraitCam?: () => void;
   public onTogglePause?: () => void;
@@ -109,6 +116,10 @@ export class InputManager {
         this.catchHeld = true;
       } else if (code === 'KeyE') {
         this.dipQueued = true;
+      } else if (code === 'KeyX' || code === 'KeyZ') {
+        this.lungeQueued = true;
+      } else if (code === 'KeyK') {
+        this.onToggleShop?.();
       } else if (code === 'KeyB') {
         this.onToggleBook?.();
       } else if (code === 'KeyV') {
@@ -156,21 +167,21 @@ export class InputManager {
 
     window.addEventListener('mousemove', (e) => {
       if (this.isDraggingCamera) {
-        const dx = e.clientX - this.lastPointerX;
-        const dy = e.clientY - this.lastPointerY;
+        const dx = clampDragDelta(e.clientX - this.lastPointerX);
+        const dy = clampDragDelta(e.clientY - this.lastPointerY);
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
-        this.cameraYawDelta -= dx * 0.005 * this.sensitivity;
+        this.cameraYawDelta -= dx * 0.0026 * this.sensitivity;
         const ySign = this.invertY ? -1 : 1;
-        this.cameraPitchDelta += dy * 0.003 * this.sensitivity * ySign;
+        this.cameraPitchDelta += dy * 0.0024 * this.sensitivity * ySign;
       } else if (this.isAimDragging && this.catchHeld) {
-        const dx = e.clientX - this.lastPointerX;
-        const dy = e.clientY - this.lastPointerY;
+        const dx = clampDragDelta(e.clientX - this.lastPointerX);
+        const dy = clampDragDelta(e.clientY - this.lastPointerY);
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
-        this.cameraYawDelta -= dx * 0.004 * this.sensitivity;
+        this.cameraYawDelta -= dx * 0.0022 * this.sensitivity;
         const ySign = this.invertY ? -1 : 1;
-        this.cameraPitchDelta += dy * 0.0028 * this.sensitivity * ySign;
+        this.cameraPitchDelta += dy * 0.0022 * this.sensitivity * ySign;
       }
     });
 
@@ -193,6 +204,7 @@ export class InputManager {
     const lookZone = document.getElementById('touch-look-zone');
     const btnCatch = document.getElementById('touch-catch');
     const btnDip = document.getElementById('touch-dip');
+    const btnLunge = document.getElementById('touch-lunge');
     const btnPhoto = document.getElementById('touch-photo');
     const btnCrouch = document.getElementById('touch-crouch-toggle');
 
@@ -253,13 +265,13 @@ export class InputManager {
 
       lookZone.addEventListener('pointermove', (e) => {
         if (!this.lookActive || e.pointerId !== this.lookPointerId) return;
-        const dx = e.clientX - this.lastLookX;
-        const dy = e.clientY - this.lastLookY;
+        const dx = clampDragDelta(e.clientX - this.lastLookX);
+        const dy = clampDragDelta(e.clientY - this.lastLookY);
         this.lastLookX = e.clientX;
         this.lastLookY = e.clientY;
-        this.cameraYawDelta -= dx * inputTuning.touch.lookSensitivity * 1.3 * this.sensitivity;
+        this.cameraYawDelta -= dx * inputTuning.touch.lookSensitivity * this.sensitivity;
         const ySign = this.invertY ? -1 : 1;
-        this.cameraPitchDelta += dy * inputTuning.touch.lookSensitivity * 0.75 * this.sensitivity * ySign;
+        this.cameraPitchDelta += dy * inputTuning.touch.lookSensitivity * 0.95 * this.sensitivity * ySign;
       });
 
       const endLook = (e: PointerEvent) => {
@@ -288,13 +300,13 @@ export class InputManager {
     });
     btnCatch?.addEventListener('pointermove', (e) => {
       if (!this.catchHeld || e.pointerId !== this.catchPointerId) return;
-      const dx = e.clientX - this.lastCatchX;
-      const dy = e.clientY - this.lastCatchY;
+      const dx = clampDragDelta(e.clientX - this.lastCatchX);
+      const dy = clampDragDelta(e.clientY - this.lastCatchY);
       this.lastCatchX = e.clientX;
       this.lastCatchY = e.clientY;
-      this.cameraYawDelta -= dx * inputTuning.touch.lookSensitivity * 1.3 * 0.85 * this.sensitivity;
+      this.cameraYawDelta -= dx * inputTuning.touch.lookSensitivity * 0.78 * this.sensitivity;
       const ySign = this.invertY ? -1 : 1;
-      this.cameraPitchDelta += dy * inputTuning.touch.lookSensitivity * 0.75 * 0.85 * this.sensitivity * ySign;
+      this.cameraPitchDelta += dy * inputTuning.touch.lookSensitivity * 0.88 * this.sensitivity * ySign;
     });
     const endCatch = (e: PointerEvent) => {
       if (this.catchPointerId !== null && e.pointerId !== this.catchPointerId) return;
@@ -310,6 +322,11 @@ export class InputManager {
     btnDip?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.dipQueued = true;
+    });
+
+    btnLunge?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.lungeQueued = true;
     });
 
     btnPhoto?.addEventListener('pointerdown', (e) => {
@@ -367,8 +384,8 @@ export class InputManager {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
 
-    if (this.keys.has('KeyQ')) this.cameraYawDelta += 0.025 * this.sensitivity;
-    if (this.keys.has('KeyR')) this.cameraYawDelta -= 0.025 * this.sensitivity;
+    if (this.keys.has('KeyQ')) this.cameraYawDelta += 0.014 * this.sensitivity;
+    if (this.keys.has('KeyR')) this.cameraYawDelta -= 0.014 * this.sensitivity;
 
     // 2. Touch Joystick
     if (this.joyActive && Math.hypot(this.joyX, this.joyY) > 0.06) {
@@ -398,9 +415,9 @@ export class InputManager {
         inputTuning.gamepad.radialDeadzone,
       );
       if (rMag > 0) {
-        this.cameraYawDelta -= rx * 0.036 * this.sensitivity;
+        this.cameraYawDelta -= rx * 0.020 * this.sensitivity;
         const ySign = this.invertY ? -1 : 1;
-        this.cameraPitchDelta += ry * 0.018 * this.sensitivity * ySign;
+        this.cameraPitchDelta += ry * 0.016 * this.sensitivity * ySign;
       }
 
       // RT (7) or A (0) => Holdable Tahan Napas & Tempel
@@ -419,10 +436,15 @@ export class InputManager {
       // LB (4) or L3 (10) => Lari
       gpRun = Boolean(pad.buttons[4]?.pressed || pad.buttons[10]?.pressed);
 
-      // X (2) => Oles Getah
+      // X (2) => Oles Getah / Interaksi Pasar
       const gpDip = Boolean(pad.buttons[2]?.pressed);
       if (gpDip && !this.prevGamepadDip) this.dipQueued = true;
       this.prevGamepadDip = gpDip;
+
+      // RB (5) => Sergap Cepat (Lunge Dash)
+      const gpLunge = Boolean(pad.buttons[5]?.pressed);
+      if (gpLunge && !this.prevGamepadLunge) this.lungeQueued = true;
+      this.prevGamepadLunge = gpLunge;
 
       // Y (3) => Mode Potret
       const gpPhoto = Boolean(pad.buttons[3]?.pressed);
@@ -478,6 +500,7 @@ export class InputManager {
       catchHeld: this.catchHeld,
       catchReleased: this.catchReleased,
       dipPressed: this.dipQueued,
+      lungePressed: this.lungeQueued,
       cameraYawDelta: this.cameraYawDelta,
       cameraPitchDelta: this.cameraPitchDelta,
     };
@@ -485,6 +508,7 @@ export class InputManager {
     this.catchQueued = false;
     this.catchReleased = false;
     this.dipQueued = false;
+    this.lungeQueued = false;
     this.cameraYawDelta = 0;
     this.cameraPitchDelta = 0;
     return state;

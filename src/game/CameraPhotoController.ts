@@ -10,13 +10,22 @@ import { SPECIES_BALANCE, TREE_POS } from './types';
  * Owns camera rigging, menu golden-hour orbit, chase/focus/portrait FOV interpolation,
  * screen-space projection for floating score popups, and 1997 analog photo capture.
  */
+const MIN_PITCH = -1.12; // ~-64 deg looking steeply UP (mendongak ke atas)
+const MAX_PITCH = 1.05;  // ~+60 deg looking steeply DOWN (menunduk ke bawah)
+
 export class CameraPhotoController {
   public cameraYaw = 0;
   public cameraPitch = 0;
+  public targetYaw = 0;
+  public targetPitch = 0;
   public portraitCam = false;
 
   private customCamOverride: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   private manualLookTimer = 0;
+  private trauma = 0;
+  private shakeClock = 0;
+  private fovKick = 0;
+  public reduceShake = false;
   public readonly camPos = new THREE.Vector3(0, 4.0, 11.4);
   public readonly camLookAt = new THREE.Vector3(0, 1.0, 5.5);
   private readonly desiredCamPos = new THREE.Vector3();
@@ -26,16 +35,39 @@ export class CameraPhotoController {
   public reset(): void {
     this.cameraYaw = 0;
     this.cameraPitch = 0;
+    this.targetYaw = 0;
+    this.targetPitch = 0;
     this.portraitCam = false;
     this.customCamOverride = null;
     this.manualLookTimer = 0;
+    this.trauma = 0;
+    this.fovKick = 0;
+  }
+
+  public addTrauma(amount: number): void {
+    this.trauma = Math.min(1.0, this.trauma + Math.max(0, amount));
+  }
+
+  public addFovKick(deg: number): void {
+    this.fovKick = THREE.MathUtils.clamp(this.fovKick + deg, -8, 12);
+  }
+
+  public decayUnscaledFeel(realDt: number): void {
+    if (this.trauma > 0) {
+      this.trauma = Math.max(0, this.trauma - 2.4 * realDt);
+      this.shakeClock += realDt * 34.0;
+    }
+    if (Math.abs(this.fovKick) > 0.01) {
+      this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, 1 - Math.exp(-9.0 * realDt));
+      if (Math.abs(this.fovKick) <= 0.02) this.fovKick = 0;
+    }
   }
 
   public applyLookDelta(yawDelta: number, pitchDelta: number): void {
-    this.cameraYaw += yawDelta;
-    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + pitchDelta, -0.45, 0.55);
-    if (Math.abs(yawDelta) > 0.0005 || Math.abs(pitchDelta) > 0.0005) {
-      this.manualLookTimer = 1.4;
+    this.targetYaw += yawDelta;
+    this.targetPitch = THREE.MathUtils.clamp(this.targetPitch + pitchDelta, MIN_PITCH, MAX_PITCH);
+    if (Math.abs(yawDelta) > 0.0004 || Math.abs(pitchDelta) > 0.0004) {
+      this.manualLookTimer = 2.0;
     }
   }
 
@@ -107,6 +139,7 @@ export class CameraPhotoController {
     // Widen vertical FOV slightly on narrow portrait phones so the kampung & trees breathe!
     const portraitFactor = camera.aspect < 0.78 ? THREE.MathUtils.clamp((0.78 - camera.aspect) / 0.34, 0, 1) : 0;
     let targetFov = 50 + portraitFactor * 11;
+    let isManualSphericalLook = false;
 
     if (this.portraitCam) {
       targetFov = 38 + portraitFactor * 6;
@@ -122,46 +155,84 @@ export class CameraPhotoController {
       targetFov = 50 + portraitFactor * 8 + SPECIES_BALANCE.focusMechanic.fovZoomDeltaDeg;
       if (lockedTargetPos) {
         // Active lock-on: smoothly orient behind the player and look DIRECTLY at the dragonfly
-        // so it stays dead-center at screen (50%, 50%) / NDC (0, 0) while moving!
         const dx = lockedTargetPos.x - p.x;
         const dz = lockedTargetPos.z - p.z;
         const aimYaw = Math.atan2(-dx, -dz);
-        const yawDiff = Math.atan2(
-          Math.sin(aimYaw - this.cameraYaw),
-          Math.cos(aimYaw - this.cameraYaw),
+        const targetYawDiff = Math.atan2(
+          Math.sin(aimYaw - this.targetYaw),
+          Math.cos(aimYaw - this.targetYaw),
         );
-        this.cameraYaw += yawDiff * (1 - Math.exp(-16 * dt));
+        const lockTrackAlpha = 1 - Math.exp(-11 * dt);
+        this.targetYaw += targetYawDiff * lockTrackAlpha;
 
-        const lookDy = lockedTargetPos.y - (p.y + 1.08);
+        const lookDy = lockedTargetPos.y - (p.y + 1.28);
         const horiz = Math.max(0.5, Math.hypot(dx, dz));
-        const targetPitch = THREE.MathUtils.clamp(-Math.atan2(lookDy, horiz), -0.45, 0.55);
-        this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, targetPitch, 1 - Math.exp(-14 * dt));
+        const aimPitch = THREE.MathUtils.clamp(-Math.atan2(lookDy, horiz), MIN_PITCH, MAX_PITCH);
+        this.targetPitch = THREE.MathUtils.lerp(this.targetPitch, aimPitch, lockTrackAlpha);
 
-        const fwdX = -Math.sin(this.cameraYaw);
-        const fwdZ = -Math.cos(this.cameraYaw);
+        const dampLock = 1 - Math.exp(-12 * dt);
+        const yawDiff = Math.atan2(
+          Math.sin(this.targetYaw - this.cameraYaw),
+          Math.cos(this.targetYaw - this.cameraYaw),
+        );
+        this.cameraYaw += yawDiff * dampLock;
+        this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, this.targetPitch, dampLock);
+
+        const cosP = Math.cos(this.cameraPitch);
+        const sinP = Math.sin(this.cameraPitch);
+        const horizFwdX = -Math.sin(this.cameraYaw);
+        const horizFwdZ = -Math.cos(this.cameraYaw);
         const rightX = Math.cos(this.cameraYaw);
         const rightZ = -Math.sin(this.cameraYaw);
+        const lookDirX = horizFwdX * cosP;
+        const lookDirY = -sinP;
+        const lookDirZ = horizFwdZ * cosP;
+
+        const shoulderX = p.x + rightX * 0.48;
+        const shoulderY = p.y + 1.28;
+        const shoulderZ = p.z + rightZ * 0.48;
         this.desiredCamPos.set(
-          p.x - fwdX * 2.55 + rightX * 0.58,
-          p.y + 1.46,
-          p.z - fwdZ * 2.55 + rightZ * 0.58,
+          shoulderX - lookDirX * 2.45,
+          shoulderY - lookDirY * 2.45,
+          shoulderZ - lookDirZ * 2.45,
         );
+        const minCamY = env.getWalkableHeight(this.desiredCamPos.x, this.desiredCamPos.z) + 0.34;
+        if (this.desiredCamPos.y < minCamY) this.desiredCamPos.y = minCamY;
         this.desiredLookAt.copy(lockedTargetPos);
       } else {
-        const fwdX = -Math.sin(this.cameraYaw);
-        const fwdZ = -Math.cos(this.cameraYaw);
+        isManualSphericalLook = true;
+        const dampAim = 1 - Math.exp(-9.5 * dt);
+        const yawDiff = Math.atan2(
+          Math.sin(this.targetYaw - this.cameraYaw),
+          Math.cos(this.targetYaw - this.cameraYaw),
+        );
+        this.cameraYaw += yawDiff * dampAim;
+        this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, this.targetPitch, dampAim);
+
+        const cosP = Math.cos(this.cameraPitch);
+        const sinP = Math.sin(this.cameraPitch);
+        const horizFwdX = -Math.sin(this.cameraYaw);
+        const horizFwdZ = -Math.cos(this.cameraYaw);
         const rightX = Math.cos(this.cameraYaw);
         const rightZ = -Math.sin(this.cameraYaw);
-        const pitchSin = Math.sin(this.cameraPitch);
+        const lookDirX = horizFwdX * cosP;
+        const lookDirY = -sinP;
+        const lookDirZ = horizFwdZ * cosP;
+
+        const shoulderX = p.x + rightX * 0.48;
+        const shoulderY = p.y + 1.28;
+        const shoulderZ = p.z + rightZ * 0.48;
         this.desiredCamPos.set(
-          p.x - fwdX * 2.55 + rightX * 0.58,
-          p.y + 1.46 + pitchSin * 0.65,
-          p.z - fwdZ * 2.55 + rightZ * 0.58,
+          shoulderX - lookDirX * 2.45,
+          shoulderY - lookDirY * 2.45,
+          shoulderZ - lookDirZ * 2.45,
         );
+        const minCamY = env.getWalkableHeight(this.desiredCamPos.x, this.desiredCamPos.z) + 0.34;
+        if (this.desiredCamPos.y < minCamY) this.desiredCamPos.y = minCamY;
         this.desiredLookAt.set(
-          p.x + fwdX * 6.0 + rightX * 0.16,
-          p.y + 1.08 - pitchSin * 3.4,
-          p.z + fwdZ * 6.0 + rightZ * 0.16,
+          this.desiredCamPos.x + lookDirX * 8.0,
+          this.desiredCamPos.y + lookDirY * 8.0,
+          this.desiredCamPos.z + lookDirZ * 8.0,
         );
       }
       post.setDofTarget(true, 3.2);
@@ -176,55 +247,97 @@ export class CameraPhotoController {
       this.desiredLookAt.set(TREE_POS.x, p.y + 1.05, TREE_POS.z);
       post.setDofTarget(true, 3.0);
     } else {
+      isManualSphericalLook = true;
       const backingStraightUp = moveZ > 0.55 && Math.abs(moveX) < 0.25;
       if (this.manualLookTimer <= 0 && player.speed > 0.25 && !backingStraightUp) {
         const behindYaw = player.getFacingAngle() + Math.PI;
-        const yawDiff = Math.atan2(
-          Math.sin(behindYaw - this.cameraYaw),
-          Math.cos(behindYaw - this.cameraYaw),
+        const behindDiff = Math.atan2(
+          Math.sin(behindYaw - this.targetYaw),
+          Math.cos(behindYaw - this.targetYaw),
         );
-        this.cameraYaw += yawDiff * (1 - Math.exp(-3.4 * dt));
-        this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, 0.04, 1 - Math.exp(-1.5 * dt));
+        this.targetYaw += behindDiff * (1 - Math.exp(-2.2 * dt));
+        this.targetPitch = THREE.MathUtils.lerp(this.targetPitch, 0.06, 1 - Math.exp(-0.65 * dt));
       }
+
+      const dampChase = 1 - Math.exp(-9.5 * dt);
+      const yawDiff = Math.atan2(
+        Math.sin(this.targetYaw - this.cameraYaw),
+        Math.cos(this.targetYaw - this.cameraYaw),
+      );
+      this.cameraYaw += yawDiff * dampChase;
+      this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, this.targetPitch, dampChase);
 
       const crouchOffset = player.stance === 'crouch' ? -0.42 : 0;
       const dist = (player.stance === 'crouch' ? 3.5 : 4.2) + portraitFactor * 0.65;
-      const pitchOffset = Math.sin(this.cameraPitch) * 1.45;
+      const cosP = Math.cos(this.cameraPitch);
+      const sinP = Math.sin(this.cameraPitch);
+      const horizFwdX = -Math.sin(this.cameraYaw);
+      const horizFwdZ = -Math.cos(this.cameraYaw);
+      const lookDirX = horizFwdX * cosP;
+      const lookDirY = -sinP;
+      const lookDirZ = horizFwdZ * cosP;
+
+      const pivotY = p.y + 1.32 + crouchOffset;
       this.desiredCamPos.set(
-        p.x + Math.sin(this.cameraYaw) * dist,
-        p.y + 1.85 + portraitFactor * 0.18 + crouchOffset + pitchOffset,
-        p.z + Math.cos(this.cameraYaw) * dist,
+        p.x - lookDirX * dist,
+        pivotY - lookDirY * dist,
+        p.z - lookDirZ * dist,
       );
+      const minCamY = env.getWalkableHeight(this.desiredCamPos.x, this.desiredCamPos.z) + 0.38;
+      if (this.desiredCamPos.y < minCamY) this.desiredCamPos.y = minCamY;
       this.desiredLookAt.set(
-        p.x - Math.sin(this.cameraYaw) * 2.2,
-        p.y + 1.18 - Math.sin(this.cameraPitch) * 1.1,
-        p.z - Math.cos(this.cameraYaw) * 2.2,
+        this.desiredCamPos.x + lookDirX * (dist + 3.2),
+        this.desiredCamPos.y + lookDirY * (dist + 3.2),
+        this.desiredCamPos.z + lookDirZ * (dist + 3.2),
       );
       post.setDofTarget(false, 6.0);
     }
 
-    const fovNext = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-10 * dt));
+    const fovNext = THREE.MathUtils.lerp(camera.fov, targetFov + this.fovKick, 1 - Math.exp(-10 * dt));
     if (Math.abs(fovNext - camera.fov) > 0.02) {
       camera.fov = fovNext;
       camera.updateProjectionMatrix();
     }
 
     if (focusActive && lockedTargetPos) {
-      const camPosAlpha = 1 - Math.exp(-16 * dt);
-      const lookAtAlpha = 1 - Math.exp(-45 * dt);
+      const camPosAlpha = 1 - Math.exp(-11 * dt);
+      const lookAtAlpha = 1 - Math.exp(-95 * dt);
       this.camPos.lerp(this.desiredCamPos, camPosAlpha);
       this.camLookAt.lerp(this.desiredLookAt, lookAtAlpha);
+    } else if (focusActive) {
+      const alpha = 1 - Math.exp(-10.5 * dt);
+      this.camPos.lerp(this.desiredCamPos, alpha);
+      this.camLookAt.lerp(this.desiredLookAt, alpha);
     } else {
-      const alpha = 1 - Math.exp(-8.5 * dt);
+      const alpha = 1 - Math.exp(-6.8 * dt);
       this.camPos.lerp(this.desiredCamPos, alpha);
       this.camLookAt.lerp(this.desiredLookAt, alpha);
     }
 
-    const groundAtCam = env.getWalkableHeight(this.camPos.x, this.camPos.z) + 0.4;
-    if (this.camPos.y < groundAtCam) this.camPos.y = groundAtCam;
+    const groundAtCam = env.getWalkableHeight(this.camPos.x, this.camPos.z) + 0.34;
+    if (this.camPos.y < groundAtCam) {
+      const lift = groundAtCam - this.camPos.y;
+      this.camPos.y = groundAtCam;
+      if (isManualSphericalLook) {
+        this.camLookAt.y += lift;
+      }
+    }
 
     camera.position.copy(this.camPos);
+    if (!this.reduceShake && this.trauma > 0.001) {
+      const shake = this.trauma * this.trauma;
+      const ox = Math.sin(this.shakeClock * 1.7) * 0.14 * shake;
+      const oy = Math.sin(this.shakeClock * 2.3) * 0.11 * shake;
+      const oz = Math.cos(this.shakeClock * 1.9) * 0.08 * shake;
+      camera.position.x += ox;
+      camera.position.y += oy;
+      camera.position.z += oz;
+    }
     camera.lookAt(this.camLookAt);
+    if (!this.reduceShake && this.trauma > 0.001) {
+      const shake = this.trauma * this.trauma;
+      camera.rotation.z += Math.sin(this.shakeClock * 1.3) * 0.032 * shake;
+    }
   }
 
   public projectToScreen(worldPos: THREE.Vector3, camera: THREE.PerspectiveCamera): { x: number; y: number } {

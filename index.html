@@ -17,14 +17,34 @@
     <div id="game-root">
       <canvas id="game-canvas"></canvas>
 
-      <!-- Start Overlay (sits above live 3D golden-hour orbit diorama) -->
-      <div id="start-screen" class="overlay start-overlay visible">
+      <!-- Full-Screen AAA Start Dashboard (Key Art + Toggleable Live 3D Kampung 90s Diorama) -->
+      <div id="start-screen" class="overlay start-overlay start-fullscreen visible">
+        <!-- Full-bleed Marketable Key Art Backdrop -->
+        <div id="start-hero-bg" class="start-hero-bg" aria-hidden="true">
+          <img
+            id="start-hero-img"
+            src="./assets/hero-poster.jpg"
+            alt="Tangkap Capung: Getah Pohon Nangka Key Art"
+          />
+          <div class="start-hero-scrim"></div>
+          <div class="start-pollen-layer">
+            <span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+
         <div class="start-top-bar">
           <div id="start-record-badge" class="record-chip">
             Rekor: <strong id="start-high-score">0</strong> • Koleksi:
-            <strong id="start-species-count">0/6</strong> Spesies
+            <strong id="start-species-count">0/12</strong> • Koin:
+            <strong id="start-coins">Rp 0</strong>
           </div>
           <div class="start-quick-actions">
+            <button id="start-btn-preview3d" class="quick-pill" title="Lihat latar 3D Kampung RT 04 secara langsung">
+              🎬 3D Live
+            </button>
+            <button id="start-btn-shop" class="quick-pill shop-pill" title="Kios Pasar 90-an &amp; Upgrade Alat (K)">
+              🏮 Kios 90-an
+            </button>
             <button id="start-btn-book" class="quick-pill" title="Buku Catatan Capung (B)">
               📖 Buku Koleksi
             </button>
@@ -45,161 +65,119 @@
           </div>
         </div>
 
-        <div class="card hero-card start-card">
-          <div class="hero-banner">
-            <img src="./assets/hero-poster.jpg" alt="Tangkap Capung: Getah Pohon Nangka Key Art" />
-            <div class="hero-banner-fade"></div>
-          </div>
-          <div class="badge">KAMPUNG RT 04 • SORE 1997 • EDISI SKALA 1:1</div>
-          <h1>Tangkap Capung</h1>
-          <p class="subtitle">Getah Pohon Nangka • Nostalgia Bocah 90-an</p>
-          <p class="desc">
-            Mengendap pelan di rumput sore, oleskan getah nangka di ujung lidi, lalu tempelkan ke
-            enam spesies capung sebelum langit berubah magrib!
-          </p>
+        <div class="start-stage">
+          <!-- Left Editorial Hero Column -->
+          <div class="start-hero-col">
+            <div class="start-edition-pill">★ KAMPUNG RT 04 &amp; PASAR SORE • EDISI 1997 ★</div>
+            <h1 class="start-mega-title">
+              <span class="title-top">TANGKAP</span>
+              <span class="title-main">CAPUNG</span>
+            </h1>
+            <p class="start-mega-subtitle">Getah Pohon Nangka • Nostalgia Pasar Sore 90-an</p>
 
-          <!-- Adaptive Control Guide Tabs -->
-          <div class="ctrl-tabs" role="tablist" aria-label="Panduan Kontrol">
-            <button class="ctrl-tab active" data-ctrl-tab="keyboard" role="tab">⌨️ Keyboard</button>
-            <button class="ctrl-tab" data-ctrl-tab="touch" role="tab">📱 Sentuh</button>
-            <button class="ctrl-tab" data-ctrl-tab="gamepad" role="tab">🎮 Gamepad</button>
-          </div>
+            <div class="start-feature-chips" aria-label="Fitur Utama">
+              <span class="feature-chip">🦋 12 Spesies Dunia</span>
+              <span class="feature-chip">🔥 Demam Sore x2</span>
+              <span class="feature-chip">🏮 Pasar 90-an &amp; Kios Rp</span>
+              <span class="feature-chip">⚡ Sergap Cepat</span>
+            </div>
 
-          <div class="controls-preview" id="ctrl-panel-keyboard">
-            <div class="ctrl-item">
-              <span class="kbd">WASD / Panah</span>
-              <span>Jalan</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">C / Ctrl</span>
-              <span>Mengendap</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Shift</span>
-              <span>Lari</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Tahan Spasi / Klik</span>
-              <span>Tahan Napas &amp; Bidik</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">E</span>
-              <span>Oles Getah Nangka</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">V</span>
-              <span>Mode Potret 1997</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">B</span>
-              <span>Buku Koleksi</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Esc</span>
-              <span>Jeda &amp; Pengaturan</span>
-            </div>
-          </div>
-
-          <div class="controls-preview hidden" id="ctrl-panel-touch">
-            <div class="ctrl-item">
-              <span class="kbd">Joystick Kiri</span>
-              <span>Dorong pelan = Mengendap</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Geser Kanan</span>
-              <span>Putar Kamera</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Tahan 🎯 Tempel</span>
-              <span>Tahan Napas &amp; Lepas</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">🍯 Oles</span>
-              <span>Ambil Getah Nangka</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">🤫</span>
-              <span>Toggle Mengendap</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">📷</span>
-              <span>Mode Potret</span>
-            </div>
-          </div>
-
-          <div class="controls-preview hidden" id="ctrl-panel-gamepad">
-            <div class="ctrl-item">
-              <span class="kbd">Analog Kiri</span>
-              <span>Gerak (Deadzone 15%)</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Analog Kanan</span>
-              <span>Kamera</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">RT / A</span>
-              <span>Tahan Napas &amp; Tempel</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">LT / B</span>
-              <span>Mengendap</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">LB / L3</span>
-              <span>Lari</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">X / Y</span>
-              <span>Oles Getah / Potret</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Select</span>
-              <span>Buku Koleksi</span>
-            </div>
-            <div class="ctrl-item">
-              <span class="kbd">Start</span>
-              <span>Jeda &amp; Pengaturan</span>
-            </div>
-          </div>
-
-          <!-- Real Loading Progress -->
-          <div id="start-loading" class="start-loading">
-            <div class="loading-track">
-              <div id="start-loading-fill" class="loading-fill"></div>
-            </div>
-            <div id="start-loading-text" class="loading-text">Menyiapkan Kampung RT 04... 0%</div>
-          </div>
-
-          <!-- Software / Caveat Performance Banner (non-blocking) -->
-          <div id="webgl-caveat-banner" class="webgl-caveat-banner hidden" role="status">
-            <span id="webgl-caveat-text">WebGL berjalan dalam mode software/performa rendah.</span>
-            <button id="btn-caveat-low" class="quick-pill" type="button">Aktifkan Mode Rendah</button>
-          </div>
-
-          <!-- Friendly WebGL Error Boundary Panel -->
-          <div id="webgl-error-panel" class="webgl-error-panel hidden" role="alert">
-            <strong>Grafis 3D Tidak Dapat Dimulai</strong>
-            <p id="webgl-error-text">
-              Perangkat atau browser ini belum mengaktifkan akselerasi WebGL.
+            <p class="start-mega-desc">
+              Mengendap pelan di rumput kampung &amp; tepi Pasar Sore 90-an, oleskan getah nangka
+              segar, kejar Capung Emas berkilau, dan kumpulkan koin Rp sebelum azan Magrib!
             </p>
-            <div class="webgl-error-actions">
-              <button id="btn-force-low" class="btn-primary" type="button">
-                Tetap Coba (Mode Rendah)
+
+            <!-- Real Loading Progress -->
+            <div id="start-loading" class="start-loading start-loading-hero">
+              <div class="loading-track">
+                <div id="start-loading-fill" class="loading-fill"></div>
+              </div>
+              <div id="start-loading-text" class="loading-text">Menyiapkan Kampung RT 04... 0%</div>
+            </div>
+
+            <!-- Software / Caveat Performance Banner (non-blocking) -->
+            <div id="webgl-caveat-banner" class="webgl-caveat-banner hidden" role="status">
+              <span id="webgl-caveat-text">WebGL berjalan dalam mode software/performa rendah.</span>
+              <button id="btn-caveat-low" class="quick-pill" type="button">Mode Rendah</button>
+            </div>
+
+            <!-- Friendly WebGL Error Boundary Panel -->
+            <div id="webgl-error-panel" class="webgl-error-panel hidden" role="alert">
+              <strong>Grafis 3D Tidak Dapat Dimulai</strong>
+              <p id="webgl-error-text">
+                Perangkat atau browser ini belum mengaktifkan akselerasi WebGL.
+              </p>
+              <div class="webgl-error-actions">
+                <button id="btn-force-low" class="btn-primary" type="button">
+                  Tetap Coba (Mode Rendah)
+                </button>
+                <button id="btn-retry-boot" class="btn-secondary" type="button">
+                  Muat Ulang Permainan
+                </button>
+              </div>
+            </div>
+
+            <div class="start-cta-row">
+              <button id="btn-start" class="btn-primary btn-hero-play">
+                <span class="play-tri" aria-hidden="true">▶</span>
+                <span>MULAI BERBURU SORE</span>
               </button>
-              <button id="btn-retry-boot" class="btn-secondary" type="button">
-                Muat Ulang Permainan
+              <button id="start-cta-kios" class="btn-hero-secondary" type="button">
+                🏮 Kios &amp; Upgrade Rp
               </button>
             </div>
           </div>
 
-          <button id="btn-start" class="btn-primary">Mulai Berburu Sore</button>
+          <!-- Bottom-Right Sleek Glass Control Dock -->
+          <div class="start-controls-dock">
+            <div class="dock-header">
+              <span class="dock-title">Panduan Kontrol</span>
+              <div class="ctrl-tabs" role="tablist" aria-label="Panduan Kontrol">
+                <button class="ctrl-tab active" data-ctrl-tab="keyboard" role="tab">⌨️ PC</button>
+                <button class="ctrl-tab" data-ctrl-tab="touch" role="tab">📱 HP</button>
+                <button class="ctrl-tab" data-ctrl-tab="gamepad" role="tab">🎮 Pad</button>
+              </div>
+            </div>
+
+            <div class="controls-preview dock-grid" id="ctrl-panel-keyboard">
+              <div class="ctrl-item"><span class="kbd">WASD</span><span>Jalan</span></div>
+              <div class="ctrl-item"><span class="kbd">C / Ctrl</span><span>Mengendap</span></div>
+              <div class="ctrl-item"><span class="kbd">Shift</span><span>Lari</span></div>
+              <div class="ctrl-item"><span class="kbd">Spasi / Klik</span><span>Tahan &amp; Bidik</span></div>
+              <div class="ctrl-item"><span class="kbd">X / Z</span><span>Sergap Cepat</span></div>
+              <div class="ctrl-item"><span class="kbd">E</span><span>Getah / Pasar</span></div>
+              <div class="ctrl-item"><span class="kbd">K / B</span><span>Kios / Koleksi</span></div>
+              <div class="ctrl-item"><span class="kbd">V / Esc</span><span>Potret / Jeda</span></div>
+            </div>
+
+            <div class="controls-preview dock-grid hidden" id="ctrl-panel-touch">
+              <div class="ctrl-item"><span class="kbd">Joystick</span><span>Pelan = Endap</span></div>
+              <div class="ctrl-item"><span class="kbd">Geser Kanan</span><span>Kamera</span></div>
+              <div class="ctrl-item"><span class="kbd">🎯 Tempel</span><span>Tahan &amp; Lepas</span></div>
+              <div class="ctrl-item"><span class="kbd">⚡ Sergap</span><span>Dash Cepat</span></div>
+              <div class="ctrl-item"><span class="kbd">🍯 Oles</span><span>Getah / Pasar</span></div>
+              <div class="ctrl-item"><span class="kbd">🤫</span><span>Mengendap</span></div>
+            </div>
+
+            <div class="controls-preview dock-grid hidden" id="ctrl-panel-gamepad">
+              <div class="ctrl-item"><span class="kbd">L-Stick</span><span>Gerak</span></div>
+              <div class="ctrl-item"><span class="kbd">R-Stick</span><span>Kamera</span></div>
+              <div class="ctrl-item"><span class="kbd">RT / A</span><span>Tahan &amp; Tempel</span></div>
+              <div class="ctrl-item"><span class="kbd">RB</span><span>Sergap Cepat</span></div>
+              <div class="ctrl-item"><span class="kbd">LT / B</span><span>Mengendap</span></div>
+              <div class="ctrl-item"><span class="kbd">X / Y</span><span>Getah / Potret</span></div>
+            </div>
+          </div>
         </div>
       </div>
+
+      <!-- Subtle Golden Edge Glow during Fever ("Demam Sore x2") -->
+      <div id="fever-vignette" class="fever-vignette hidden" aria-hidden="true"></div>
 
       <!-- HUD (Clean 4-Zone Layout) -->
       <div id="hud" class="hud hidden">
         <div class="hud-top">
-          <!-- Left: Score, Combo (highlighted when >=2), Species -->
+          <!-- Left: Score, Combo + Timer Bar, Species, Coins Rp -->
           <div class="hud-panel score-panel">
             <div class="stat-block">
               <span class="stat-label">SKOR</span>
@@ -209,22 +187,34 @@
             <div class="stat-block combo-block hidden" id="hud-combo-block">
               <span class="stat-label">KOMBO</span>
               <span id="hud-combo" class="stat-value combo-value">x0</span>
+              <div class="combo-timer-track"><div id="hud-combo-fill" class="combo-timer-fill"></div></div>
             </div>
             <div class="stat-divider"></div>
             <div class="stat-block">
               <span class="stat-label">TOPLES</span>
-              <span id="hud-species" class="stat-value">0/6</span>
+              <span id="hud-species" class="stat-value">0</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-block coin-block">
+              <span class="stat-label">KOIN 90AN</span>
+              <span id="hud-coins" class="stat-value coin-value">Rp 0</span>
             </div>
           </div>
 
-          <!-- Center: Time of day (Golden Hour -> Magrib) + Quest -->
-          <div class="hud-panel time-panel">
+          <!-- Center: Time of day (Golden Hour -> Magrib) + Fever Bar + Quest -->
+          <div class="hud-panel time-panel" id="hud-time-panel">
             <div class="time-header">
               <span id="hud-time-phase" class="phase-label">Sore Cerah</span>
               <span id="hud-clock" class="clock-value">16:00</span>
             </div>
             <div class="time-bar-track">
               <div id="hud-time-fill" class="time-bar-fill"></div>
+            </div>
+            <div class="fever-row">
+              <span id="hud-fever-label" class="fever-label">🔥 Demam Sore</span>
+              <div class="fever-bar-track">
+                <div id="hud-fever-fill" class="fever-bar-fill"></div>
+              </div>
             </div>
             <div id="hud-quest" class="quest-line">Misi 1/5: Isi Toples di lincak (0/2 capung)</div>
           </div>
@@ -253,6 +243,17 @@
           <span id="focus-ring-label" class="focus-ring-label">Tahan napas...</span>
         </div>
 
+        <!-- Live Compass (Golden Bounty / Pasar Jajanan) & Active Buff Strip -->
+        <div class="hud-event-strip">
+          <div id="hud-compass" class="hud-compass hidden" aria-live="polite">
+            <span id="hud-compass-arrow" class="compass-arrow">▲</span>
+            <span id="hud-compass-text">✨ Capung Emas • 12m</span>
+          </div>
+          <div id="hud-buff-pill" class="hud-buff-pill hidden" aria-live="polite">
+            <span id="hud-buff-text">🍧 Es Lilin Segar • 15d</span>
+          </div>
+        </div>
+
         <!-- Contextual prompt banner -->
         <div id="action-prompt" class="action-prompt hidden"></div>
 
@@ -261,6 +262,28 @@
 
         <!-- Toast feedback -->
         <div id="toast-container" class="toast-container"></div>
+
+        <!-- Catch Species Popup Card -->
+        <div id="catch-popup" class="catch-popup hidden" role="status" aria-live="polite">
+          <div id="catch-popup-art" class="catch-popup-art"></div>
+          <div class="catch-popup-body">
+            <div class="catch-popup-top">
+              <span id="catch-popup-badge" class="catch-popup-badge">🎯 TERTANGKAP!</span>
+              <span id="catch-popup-rarity" class="catch-popup-rarity">Umum</span>
+              <span id="catch-popup-points" class="catch-popup-points">+100</span>
+            </div>
+            <div class="catch-popup-title-row">
+              <strong id="catch-popup-name">Capung Merah</strong>
+              <em id="catch-popup-sci">Crocothemis servilia</em>
+            </div>
+            <div id="catch-popup-meta" class="catch-popup-meta"></div>
+            <div id="catch-popup-fact" class="catch-popup-fact"></div>
+          </div>
+          <div class="catch-popup-actions">
+            <button id="catch-popup-book" class="catch-popup-book-btn" type="button" title="Lihat di Kamus Capung">📖</button>
+            <button id="catch-popup-close" class="catch-popup-close-btn" type="button" aria-label="Tutup">×</button>
+          </div>
+        </div>
 
         <!-- Debug overlay (only via ?debug=1, F3, or Shift+D) -->
         <div id="debug-panel" class="debug-panel hidden">
@@ -290,14 +313,18 @@
               <span class="drop active"></span>
               <span class="drop active"></span>
             </div>
+            <div class="lunge-row">
+              <span id="hud-lunge-pill" class="lunge-pill ready">⚡ Sergap [X] Siap</span>
+            </div>
           </div>
 
           <div id="hud-hint-bar" class="hud-hint-bar">
             <span><strong>C/Ctrl</strong> Mengendap</span> •
             <span><strong>Tahan Spasi/Klik</strong> Bidik Sempurna</span> •
-            <span><strong>E</strong> Oles Getah</span> •
-            <span><strong>V</strong> Potret</span> •
-            <span><strong>Esc</strong> Jeda</span>
+            <span><strong>X</strong> Sergap</span> •
+            <span><strong>E</strong> Getah/Pasar</span> •
+            <span><strong>K</strong> Kios 90an</span> •
+            <span><strong>V</strong> Potret</span>
           </div>
         </div>
 
@@ -312,7 +339,10 @@
             <span class="joystick-label">Pelan = Mengendap</span>
           </div>
           <div class="touch-buttons">
-            <button id="touch-dip" class="touch-btn secondary">🍯 Oles</button>
+            <div class="touch-secondary-col">
+              <button id="touch-lunge" class="touch-btn secondary touch-lunge-btn">⚡ Sergap</button>
+              <button id="touch-dip" class="touch-btn secondary">🍯 Oles</button>
+            </div>
             <button id="touch-catch" class="touch-btn primary">🎯 Tempel</button>
           </div>
         </div>
@@ -396,29 +426,81 @@
               <span>💡 Tampilkan Bantuan Kontrol</span>
               <input id="opt-show-hints" type="checkbox" class="setting-toggle" checked />
             </label>
+            <label class="setting-row">
+              <span>📳 Kurangi Getar Layar</span>
+              <input id="opt-reduce-shake" type="checkbox" class="setting-toggle" />
+            </label>
           </div>
 
           <div class="pause-actions">
             <button id="btn-pause-resume" class="btn-primary">Lanjutkan</button>
+            <button id="btn-pause-shop" class="btn-secondary">🏮 Kios Pasar 90-an</button>
             <button id="btn-pause-restart" class="btn-secondary">Ulangi Sore Ini</button>
             <button id="btn-pause-menu" class="btn-secondary">Kembali ke Menu Awal</button>
           </div>
         </div>
       </div>
 
-      <!-- Collection Book Modal (Buku Tulis Bergaris SD 90-an!) -->
+      <!-- Collection Book & World Dragonfly Dictionary Modal -->
       <div id="book-modal" class="overlay hidden">
         <div class="card book-card notebook-90s">
           <div class="modal-header">
             <div>
-              <h2>Buku Catatan Capung — RT 04 (1997)</h2>
-              <p class="modal-sub">Catatan buruan sore pakai lidi &amp; getah pohon nangka</p>
+              <h2>Buku Koleksi &amp; Kamus Capung Dunia</h2>
+              <p class="modal-sub">Ensiklopedia 12 spesies Odonata dunia &amp; catatan buruan sore RT 04</p>
             </div>
             <button id="btn-close-book" class="close-btn" aria-label="Tutup">
               <svg class="icon-close" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>
             </button>
           </div>
+          <div class="book-progress">
+            <div class="book-progress-row">
+              <span id="book-progress-text">Terkoleksi: 0/12 Spesies (0%)</span>
+            </div>
+            <div class="book-progress-track">
+              <div id="book-progress-fill" class="book-progress-fill"></div>
+            </div>
+          </div>
+          <div class="book-tabs" role="tablist" aria-label="Mode Buku Capung">
+            <button type="button" class="book-tab active" data-book-tab="collection" role="tab">🎒 Koleksiku</button>
+            <button type="button" class="book-tab" data-book-tab="dictionary" role="tab">🌍 Kamus Dunia</button>
+          </div>
+          <div id="book-toolbar" class="book-toolbar">
+            <input
+              id="book-search"
+              type="search"
+              class="book-search"
+              placeholder="Cari nama lokal, Latin, atau wilayah..."
+              aria-label="Cari spesies capung"
+            />
+            <div class="book-filters" role="group" aria-label="Filter wilayah">
+              <button type="button" class="book-filter-chip active" data-book-region="all">Semua</button>
+              <button type="button" class="book-filter-chip" data-book-region="asia">Asia &amp; Nusantara</button>
+              <button type="button" class="book-filter-chip" data-book-region="amerika">Amerika</button>
+              <button type="button" class="book-filter-chip" data-book-region="eropa_afrika">Eropa &amp; Afrika</button>
+              <button type="button" class="book-filter-chip" data-book-region="global">Australia &amp; Global</button>
+            </div>
+          </div>
           <div id="book-grid" class="book-grid"></div>
+        </div>
+      </div>
+
+      <!-- Kios Pasar 90-an & Upgrade Alat Modal (KeyK / Gerobak Pasar) -->
+      <div id="shop-modal" class="overlay hidden">
+        <div class="card shop-card">
+          <div class="modal-header">
+            <div>
+              <h2>🏮 Kios Pasar Sore 90-an</h2>
+              <p class="modal-sub">Tukar koin Rp hasil buruan untuk upgrade alat bocah RT 04!</p>
+            </div>
+            <div class="shop-wallet-wrap">
+              <span class="shop-wallet-pill">💰 <strong id="shop-coins">Rp 0</strong></span>
+              <button id="btn-close-shop" class="close-btn" aria-label="Tutup">
+                <svg class="icon-close" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>
+              </button>
+            </div>
+          </div>
+          <div id="shop-grid" class="shop-grid"></div>
         </div>
       </div>
 
@@ -427,6 +509,7 @@
         <div class="card hero-card">
           <div class="badge magrib-badge">AZAN MAGRIB • WAKTUNYA PULANG</div>
           <div id="end-record-badge" class="badge record-new-badge hidden">🏆 REKOR BARU!</div>
+          <div id="end-rank-title" class="end-rank-pill">🌱 Bocah Baru RT 04</div>
           <h2>Sore yang Seru!</h2>
           <p class="desc">
             Langit kampung sudah berubah ungu magrib. Ini hasil buruanmu hari ini:
@@ -441,7 +524,7 @@
               <span class="summary-label">Capung Tertangkap</span>
             </div>
             <div class="summary-box">
-              <span class="summary-num" id="end-species">0/6</span>
+              <span class="summary-num" id="end-species">0/12</span>
               <span class="summary-label">Spesies Ditemukan</span>
             </div>
             <div class="summary-box">
@@ -449,9 +532,11 @@
               <span class="summary-label">Kombo Tertinggi</span>
             </div>
           </div>
+          <div id="end-coins-line" class="end-coins-line">💰 Koin Sore Ini: +Rp 0 (Total: Rp 0)</div>
           <div class="end-actions">
-            <button id="btn-download-card" class="btn-secondary">🖼️ Unduh Kartu Hasil Sore</button>
-            <button id="btn-end-book" class="btn-secondary">Lihat Buku Koleksi</button>
+            <button id="btn-end-shop" class="btn-secondary">🏮 Upgrade di Kios 90-an</button>
+            <button id="btn-download-card" class="btn-secondary">🖼️ Unduh Kartu Hasil</button>
+            <button id="btn-end-book" class="btn-secondary">📖 Buku Koleksi</button>
             <button id="btn-restart" class="btn-primary">Main Sore Lagi</button>
           </div>
         </div>

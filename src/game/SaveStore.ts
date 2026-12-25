@@ -1,4 +1,4 @@
-import type { GraphicsQuality, SpeciesId } from './types';
+import { ALL_SPECIES_IDS, type GraphicsQuality, type SpeciesId, type UpgradeLevels } from './types';
 
 export interface SpeciesSaveEntry {
   discovered: boolean;
@@ -16,6 +16,7 @@ export interface GameSettings {
   sensitivity: number;
   invertY: boolean;
   showHints: boolean;
+  reduceShake: boolean;
 }
 
 export interface SaveDataV1 {
@@ -24,6 +25,8 @@ export interface SaveDataV1 {
   bestCombo: number;
   totalCaught: number;
   sessionsPlayed: number;
+  coins: number;
+  upgrades: UpgradeLevels;
   species: Record<SpeciesId, SpeciesSaveEntry>;
   settings: GameSettings;
 }
@@ -31,17 +34,16 @@ export interface SaveDataV1 {
 const SAVE_KEY = 'tangkap_capung_save_v1';
 const LEGACY_KEY = 'tangkap_capung_save_v3';
 
-const SPECIES_IDS: SpeciesId[] = ['merah', 'biru', 'hijau', 'kuning', 'ungu', 'pelangi'];
-
 function makeDefaultSpecies(): Record<SpeciesId, SpeciesSaveEntry> {
-  return {
-    merah: { discovered: false, count: 0, firstCaughtAt: null, bestQuality: null },
-    biru: { discovered: false, count: 0, firstCaughtAt: null, bestQuality: null },
-    hijau: { discovered: false, count: 0, firstCaughtAt: null, bestQuality: null },
-    kuning: { discovered: false, count: 0, firstCaughtAt: null, bestQuality: null },
-    ungu: { discovered: false, count: 0, firstCaughtAt: null, bestQuality: null },
-    pelangi: { discovered: false, count: 0, firstCaughtAt: null, bestQuality: null },
-  };
+  const out = {} as Record<SpeciesId, SpeciesSaveEntry>;
+  for (const id of ALL_SPECIES_IDS) {
+    out[id] = { discovered: false, count: 0, firstCaughtAt: null, bestQuality: null };
+  }
+  return out;
+}
+
+export function makeDefaultUpgrades(): UpgradeLevels {
+  return { lidi: 0, sandal: 0, getah: 0, sepatu: 0, toples: 0 };
 }
 
 export function makeDefaultSettings(): GameSettings {
@@ -54,6 +56,7 @@ export function makeDefaultSettings(): GameSettings {
     sensitivity: 1.0,
     invertY: false,
     showHints: true,
+    reduceShake: false,
   };
 }
 
@@ -64,6 +67,8 @@ export function makeDefaultSave(): SaveDataV1 {
     bestCombo: 0,
     totalCaught: 0,
     sessionsPlayed: 0,
+    coins: 0,
+    upgrades: makeDefaultUpgrades(),
     species: makeDefaultSpecies(),
     settings: makeDefaultSettings(),
   };
@@ -79,8 +84,19 @@ export function loadSave(): SaveDataV1 {
       base.bestCombo = typeof parsed.bestCombo === 'number' ? parsed.bestCombo : 0;
       base.totalCaught = typeof parsed.totalCaught === 'number' ? parsed.totalCaught : 0;
       base.sessionsPlayed = typeof parsed.sessionsPlayed === 'number' ? parsed.sessionsPlayed : 0;
+      base.coins = typeof parsed.coins === 'number' ? Math.max(0, Math.floor(parsed.coins)) : 0;
+      if (parsed.upgrades) {
+        const u = parsed.upgrades;
+        base.upgrades = {
+          lidi: typeof u.lidi === 'number' ? Math.min(3, Math.max(0, Math.floor(u.lidi))) : 0,
+          sandal: typeof u.sandal === 'number' ? Math.min(3, Math.max(0, Math.floor(u.sandal))) : 0,
+          getah: typeof u.getah === 'number' ? Math.min(3, Math.max(0, Math.floor(u.getah))) : 0,
+          sepatu: typeof u.sepatu === 'number' ? Math.min(3, Math.max(0, Math.floor(u.sepatu))) : 0,
+          toples: typeof u.toples === 'number' ? Math.min(3, Math.max(0, Math.floor(u.toples))) : 0,
+        };
+      }
       if (parsed.species) {
-        for (const id of SPECIES_IDS) {
+        for (const id of ALL_SPECIES_IDS) {
           const entry = parsed.species[id];
           if (entry && typeof entry.count === 'number') {
             base.species[id] = {
@@ -108,6 +124,7 @@ export function loadSave(): SaveDataV1 {
             typeof s.sensitivity === 'number' ? Math.min(2.2, Math.max(0.4, s.sensitivity)) : 1.0,
           invertY: Boolean(s.invertY),
           showHints: typeof s.showHints === 'boolean' ? s.showHints : true,
+          reduceShake: Boolean(s.reduceShake),
         };
       }
       return base;
@@ -123,7 +140,7 @@ export function loadSave(): SaveDataV1 {
       if (typeof legacy.highScore === 'number') base.highScore = legacy.highScore;
       if (legacy.allTimeSpeciesCaught) {
         let sum = 0;
-        for (const id of SPECIES_IDS) {
+        for (const id of ALL_SPECIES_IDS) {
           const c = legacy.allTimeSpeciesCaught[id] ?? 0;
           if (c > 0) {
             sum += c;
@@ -155,7 +172,7 @@ export function writeSave(data: SaveDataV1): void {
 
 export function getDiscoveredCount(data: SaveDataV1): number {
   let count = 0;
-  for (const id of SPECIES_IDS) {
+  for (const id of ALL_SPECIES_IDS) {
     if (data.species[id]?.discovered || (data.species[id]?.count ?? 0) > 0) count++;
   }
   return count;

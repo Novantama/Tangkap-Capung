@@ -15,8 +15,8 @@
       "planarWater": false,
       "grassDensityMultiplier": 0.35,
       "maxActiveDragonflies": 6,
-      "fogNear": 18,
-      "fogFar": 75,
+      "fogNear": 24,
+      "fogFar": 92,
       "targetFps": 30
     },
     "medium": {
@@ -31,8 +31,8 @@
       "planarWater": false,
       "grassDensityMultiplier": 0.65,
       "maxActiveDragonflies": 9,
-      "fogNear": 22,
-      "fogFar": 95,
+      "fogNear": 28,
+      "fogFar": 115,
       "targetFps": 60
     },
     "high": {
@@ -47,8 +47,8 @@
       "planarWater": true,
       "grassDensityMultiplier": 1.0,
       "maxActiveDragonflies": 12,
-      "fogNear": 25,
-      "fogFar": 115,
+      "fogNear": 32,
+      "fogFar": 138,
       "targetFps": 60
     },
     "ultra": {
@@ -63,8 +63,8 @@
       "planarWater": true,
       "grassDensityMultiplier": 1.25,
       "maxActiveDragonflies": 14,
-      "fogNear": 28,
-      "fogFar": 135,
+      "fogNear": 36,
+      "fogFar": 160,
       "targetFps": 60
     }
   }

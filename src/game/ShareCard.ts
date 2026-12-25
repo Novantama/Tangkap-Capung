@@ -133,35 +133,41 @@ export function downloadEndCard(snap: HudSnapshot): string {
     ctx.fillText(st.label, x + cardW / 2, y + 108);
   });
 
-  // 6 Species chips
-  const chipW = 165;
-  const chipGap = 14;
-  const chipStartX = (W - (chipW * 6 + chipGap * 5)) / 2;
+  // 12 Species chips (2 rows x 6 columns)
+  const cols = 6;
+  const chipW = 172;
+  const chipH = 62;
+  const gapX = 10;
+  const gapY = 10;
+  const chipStartX = (W - (chipW * cols + gapX * (cols - 1))) / 2;
   SPECIES_LIST.forEach((sp, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
     const caughtCount = snap.speciesCaught[sp.id] ?? 0;
-    const x = chipStartX + i * (chipW + chipGap);
-    const y = 420;
+    const x = chipStartX + col * (chipW + gapX);
+    const y = 392 + row * (chipH + gapY);
     ctx.fillStyle = caughtCount > 0 ? 'rgba(255, 248, 224, 0.16)' : 'rgba(0, 0, 0, 0.28)';
     ctx.strokeStyle = caughtCount > 0 ? 'rgba(252, 211, 77, 0.6)' : 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 2;
-    ctx.fillRect(x, y, chipW, 92);
-    ctx.strokeRect(x, y, chipW, 92);
+    ctx.fillRect(x, y, chipW, chipH);
+    ctx.strokeRect(x, y, chipW, chipH);
 
+    const shortLabel = sp.name.replace(/^Capung\s+/, '');
     ctx.fillStyle = caughtCount > 0 ? '#fff9eb' : 'rgba(255,255,255,0.4)';
-    ctx.font = '700 15px sans-serif';
+    ctx.font = '700 13px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(caughtCount > 0 ? sp.name : 'Belum', x + chipW / 2, y + 40);
+    ctx.fillText(caughtCount > 0 ? shortLabel : 'Belum', x + chipW / 2, y + 25);
 
     ctx.fillStyle = caughtCount > 0 ? '#fcd34d' : 'rgba(255,255,255,0.3)';
-    ctx.font = '800 22px sans-serif';
-    ctx.fillText(caughtCount > 0 ? `×${caughtCount}` : '—', x + chipW / 2, y + 72);
+    ctx.font = '800 18px sans-serif';
+    ctx.fillText(caughtCount > 0 ? `×${caughtCount}` : '—', x + chipW / 2, y + 48);
   });
 
   // Footer
   ctx.fillStyle = 'rgba(255, 244, 214, 0.72)';
   ctx.font = '600 18px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('Getah Pohon Nangka • novantama.github.io/Tangkap-Capung/', W / 2, 568);
+  ctx.fillText('Getah Pohon Nangka • novantama.github.io/Tangkap-Capung/', W / 2, 576);
 
   const dataUrl = c.toDataURL('image/png');
   triggerDownload(dataUrl, 'kartu-sore-tangkap-capung.png');

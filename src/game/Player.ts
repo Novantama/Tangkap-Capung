@@ -10,7 +10,18 @@ export class Player {
   public readonly position = this.group.position;
   public stance: MovementStance = 'walk';
   public sapCharges = MAX_SAP_CHARGES;
+  public maxSapCharges = MAX_SAP_CHARGES;
   public speed = 0;
+
+  private crouchSpeedMult = 1.0;
+  private runSpeedMult = 1.0;
+  private noiseMult = 1.0;
+  private lungeCooldownMax = 3.4;
+  private lungeCooldown = 0;
+  private lungeTimer = 0;
+  private readonly lungeDuration = 0.22;
+  private lungeDirX = 0;
+  private lungeDirZ = -1;
 
   private bodyPivot = new THREE.Group();
   private rig: ChildRigHandles;
@@ -38,6 +49,7 @@ export class Player {
   private swingHitWindowFired = false;
 
   private focusActive = false;
+  private aimPitch = 0;
   private caughtShowTimer = 0;
 
   private dipTimer = 0;
@@ -320,6 +332,60 @@ export class Player {
     return this.swingTimer > 0;
   }
 
+  public isLunging(): boolean {
+    return this.lungeTimer > 0;
+  }
+
+  public getLungeCooldownRatio(): number {
+    if (this.lungeCooldown <= 0) return 0;
+    return THREE.MathUtils.clamp(this.lungeCooldown / Math.max(0.5, this.lungeCooldownMax), 0, 1);
+  }
+
+  public applyModifiers(mods: {
+    maxSapCharges: number;
+    crouchSpeedMult: number;
+    runSpeedMult: number;
+    noiseMult: number;
+    lungeCooldownSec: number;
+  }): void {
+    const prevMax = this.maxSapCharges;
+    this.maxSapCharges = mods.maxSapCharges;
+    if (this.maxSapCharges > prevMax) {
+      this.sapCharges = Math.min(this.maxSapCharges, this.sapCharges + (this.maxSapCharges - prevMax));
+    } else if (this.sapCharges > this.maxSapCharges) {
+      this.sapCharges = this.maxSapCharges;
+    }
+    this.crouchSpeedMult = mods.crouchSpeedMult;
+    this.runSpeedMult = mods.runSpeedMult;
+    this.noiseMult = mods.noiseMult;
+    this.lungeCooldownMax = Math.max(1.5, mods.lungeCooldownSec);
+    this.updateSapVisuals();
+  }
+
+  public triggerLunge(cameraYaw: number, moveX: number, moveZ: number): boolean {
+    if (this.lungeCooldown > 0 || this.lungeTimer > 0 || this.dipTimer > 0) return false;
+    const sin = Math.sin(cameraYaw);
+    const cos = Math.cos(cameraYaw);
+    let dx = -sin;
+    let dz = -cos;
+    if (Math.hypot(moveX, moveZ) > 0.15) {
+      dx = moveX * cos + moveZ * sin;
+      dz = -moveX * sin + moveZ * cos;
+    }
+    const len = Math.hypot(dx, dz) || 1;
+    this.lungeDirX = dx / len;
+    this.lungeDirZ = dz / len;
+    this.facingAngle = Math.atan2(this.lungeDirX, this.lungeDirZ);
+    this.lungeTimer = this.lungeDuration;
+    this.lungeCooldown = this.lungeCooldownMax;
+    return true;
+  }
+
+  public resetLunge(): void {
+    this.lungeTimer = 0;
+    this.lungeCooldown = 0;
+  }
+
   public triggerSwing(): boolean {
     if (this.swingTimer > 0 || this.dipTimer > 0) return false;
     this.swingTimer = this.swingDuration;
@@ -331,9 +397,14 @@ export class Player {
     if (this.dipTimer > 0) return false;
     this.dipTimer = this.dipDuration;
     this.facingAngle = Math.atan2(treeX - this.position.x, treeZ - this.position.z);
-    this.sapCharges = MAX_SAP_CHARGES;
+    this.sapCharges = this.maxSapCharges;
     this.updateSapVisuals();
     return true;
+  }
+
+  public refillSapFull(): void {
+    this.sapCharges = this.maxSapCharges;
+    this.updateSapVisuals();
   }
 
   public consumeSap(amount = 1): void {
@@ -348,18 +419,19 @@ export class Player {
     return true;
   }
 
-  public getCatchRadius(): number {
+  public getCatchRadius(bonusMeters = 0): number {
     if (this.sapCharges <= 0) return 0;
-    const freshness = this.sapCharges / MAX_SAP_CHARGES;
-    return 0.58 + freshness * 0.34;
+    const freshness = this.sapCharges / Math.max(1, this.maxSapCharges);
+    return 0.62 + freshness * 0.34 + bonusMeters;
   }
 
   public getNoiseFactor(): number {
-    if (this.focusActive) return 0.18;
-    if (this.speed < 0.15) return 0.15;
-    if (this.stance === 'crouch') return 0.28;
-    if (this.stance === 'walk') return 0.72;
-    return 1.45;
+    if (this.lungeTimer > 0) return 1.55 * this.noiseMult;
+    if (this.focusActive) return 0.18 * this.noiseMult;
+    if (this.speed < 0.15) return 0.15 * this.noiseMult;
+    if (this.stance === 'crouch') return 0.28 * this.noiseMult;
+    if (this.stance === 'walk') return 0.72 * this.noiseMult;
+    return 1.45 * this.noiseMult;
   }
 
   public getStickTipWorldPosition(out = this.tmpTipPos): THREE.Vector3 {
@@ -368,7 +440,7 @@ export class Player {
   }
 
   private updateSapVisuals(): void {
-    const ratio = this.sapCharges / MAX_SAP_CHARGES;
+    const ratio = this.sapCharges / Math.max(1, this.maxSapCharges);
     if (this.sapCharges <= 0) {
       this.sapTipMesh.scale.setScalar(0.55);
       this.sapTipMat.color.setHex(0x786248);
@@ -388,28 +460,41 @@ export class Player {
     dt: number,
     input: InputState,
     cameraYaw: number,
-    aimedTargetPos: THREE.Vector3 | null,
-    onSwingHitWindow: () => void,
+    cameraPitch = 0,
+    aimedTargetPos: THREE.Vector3 | null = null,
+    onSwingHitWindow: () => void = () => {},
   ): void {
     if (this.bushSnagCooldown > 0) this.bushSnagCooldown -= dt;
+    if (this.lungeCooldown > 0) this.lungeCooldown = Math.max(0, this.lungeCooldown - dt);
     if (this.caughtShowTimer > 0) {
       this.caughtShowTimer -= dt;
       this.caughtPreviewMesh.rotation.z = Math.sin(this.caughtShowTimer * 45) * 0.3;
       if (this.caughtShowTimer <= 0) this.caughtPreviewMesh.visible = false;
     }
 
-    const moving = input.magnitude > 0.06 && this.dipTimer <= 0;
+    if (this.lungeTimer > 0) {
+      this.lungeTimer = Math.max(0, this.lungeTimer - dt);
+      const t = this.lungeTimer / this.lungeDuration; // 1 -> 0
+      const burstSpeed = (11.8 * t + 3.2) * this.runSpeedMult;
+      this.position.x += this.lungeDirX * burstSpeed * dt;
+      this.position.z += this.lungeDirZ * burstSpeed * dt;
+      this.speed = burstSpeed;
+    }
+
+    const moving = input.magnitude > 0.06 && this.dipTimer <= 0 && this.lungeTimer <= 0;
     this.stance = this.focusActive ? 'crouch' : input.stance;
 
     const maxSpeed = this.focusActive
-      ? 1.45
+      ? 1.55 * this.crouchSpeedMult
       : this.stance === 'crouch'
-        ? 2.15
+        ? 2.25 * this.crouchSpeedMult
         : this.stance === 'run'
-          ? 6.4
-          : 3.95;
-    const targetSpeed = moving ? maxSpeed * input.magnitude : 0;
-    this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, 1 - Math.exp(-12 * dt));
+          ? 6.45 * this.runSpeedMult
+          : 4.05 * Math.sqrt(this.runSpeedMult);
+    if (this.lungeTimer <= 0) {
+      const targetSpeed = moving ? maxSpeed * input.magnitude : 0;
+      this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, 1 - Math.exp(-12 * dt));
+    }
 
     if (moving) {
       const sin = Math.sin(cameraYaw);
@@ -491,8 +576,10 @@ export class Player {
         const inv = wScale.x > 0.0001 ? 1 / wScale.x : 1;
         this.stickGroup.scale.setScalar(inv);
         const focusExtend = this.focusActive ? -0.35 : 0;
+        const targetAimPitch = this.focusActive ? cameraPitch : cameraPitch * 0.35;
+        this.aimPitch = THREE.MathUtils.lerp(this.aimPitch, targetAimPitch, 1 - Math.exp(-10 * dt));
         this.stickGroup.rotation.set(
-          -0.95 + focusExtend - swingArc * 0.55 + (this.dipTimer > 0 ? 0.25 : 0),
+          -0.95 + focusExtend + this.aimPitch * 0.72 - swingArc * 0.55 + (this.dipTimer > 0 ? 0.25 : 0),
           0.18 + swingArc * 0.20,
           0.12,
         );
@@ -516,7 +603,9 @@ export class Player {
       const swingLeg = this.speed > 0.2 ? Math.sin(this.walkPhase) * 0.45 : 0;
       this.rig.leftLeg.rotation.x = swingLeg;
       this.rig.rightLeg.rotation.x = -swingLeg;
-      this.rig.rightArm.rotation.x = -0.55 - swingArc * 0.9;
+      const targetAimPitch = this.focusActive ? cameraPitch : cameraPitch * 0.35;
+      this.aimPitch = THREE.MathUtils.lerp(this.aimPitch, targetAimPitch, 1 - Math.exp(-10 * dt));
+      this.rig.rightArm.rotation.x = -0.55 + this.aimPitch * 0.72 - swingArc * 0.9;
     }
 
     // Stealth awareness ring

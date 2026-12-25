@@ -20,11 +20,17 @@ export class AudioManager {
   private cricketTimer = 0.8;
   private baksoTimer = 14.0;
   private roosterTimer = 9.0;
+  private pasarBellTimer = 19.0;
+  private kuePutuTimer = 28.0;
+  private melodyTimer = 1.2;
+  private melodyStep = 0;
+  private pasarMurmurGain: GainNode | null = null;
   private bedugPlayed = false;
   private rustleCooldown = 0;
 
   // Pentatonic warm gamelan-inspired frequencies (Hz)
   private readonly pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+  private readonly soreMelody = [392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 329.63, 392.0, 523.25, 659.25, 587.33];
 
   public init(): void {
     try {
@@ -98,6 +104,21 @@ export class AudioManager {
       windFilter.connect(this.windGain);
       this.windGain.connect(this.bgmGain);
       windSource.start();
+
+      // Subtle warm 1990s distant Pasar Sore chatter murmur (soft bandpassed pink-like buzz)
+      const pasarSource = this.ctx.createBufferSource();
+      pasarSource.buffer = noiseBuffer;
+      pasarSource.loop = true;
+      const pasarFilter = this.ctx.createBiquadFilter();
+      pasarFilter.type = 'bandpass';
+      pasarFilter.frequency.value = 680;
+      pasarFilter.Q.value = 1.1;
+      this.pasarMurmurGain = this.ctx.createGain();
+      this.pasarMurmurGain.gain.value = 0.022;
+      pasarSource.connect(pasarFilter);
+      pasarFilter.connect(this.pasarMurmurGain);
+      this.pasarMurmurGain.connect(this.bgmGain);
+      pasarSource.start();
 
       // Subtle tonggeret (cicada) shimmer that rises toward magrib
       this.cicadaGain = this.ctx.createGain();
@@ -194,6 +215,7 @@ export class AudioManager {
     dayProgress: number,
     closestBugDist = Infinity,
     closestBugPan = 0,
+    feverActive = false,
   ): void {
     if (!this.initialized || !this.ctx || this.muted) return;
     if (this.rustleCooldown > 0) this.rustleCooldown -= dt;
@@ -202,6 +224,11 @@ export class AudioManager {
     if (this.windGain) {
       const breezeLevel = 0.075 - dayProgress * 0.03;
       this.windGain.gain.setTargetAtTime(Math.max(0.03, breezeLevel), now, 0.3);
+    }
+    if (this.pasarMurmurGain) {
+      // Pasar Sore bustles warmly in afternoon, gently softens right before Magrib
+      const pasarLevel = 0.024 * (1 - dayProgress * 0.55);
+      this.pasarMurmurGain.gain.setTargetAtTime(Math.max(0.008, pasarLevel), now, 0.4);
     }
     if (this.cicadaGain) {
       // Tonggeret gets louder past 45% toward sunset/magrib
@@ -246,6 +273,27 @@ export class AudioManager {
     if (this.roosterTimer <= 0) {
       if (dayProgress < 0.72) this.playRooster();
       this.roosterTimer = 32 + Math.random() * 20;
+    }
+
+    // 1990s Pasar Sore nostalgia: Es Cendol / Es Krim bell ("tring-tring!")
+    this.pasarBellTimer -= dt;
+    if (this.pasarBellTimer <= 0) {
+      if (dayProgress < 0.88) this.playPasarBell();
+      this.pasarBellTimer = 24 + Math.random() * 18;
+    }
+
+    // 1990s Pasar Sore iconic steam whistle: Abang Kue Putu Bambu ("ngiiiing...")
+    this.kuePutuTimer -= dt;
+    if (this.kuePutuTimer <= 0) {
+      if (dayProgress > 0.25 && dayProgress < 0.92) this.playKuePutuWhistle();
+      this.kuePutuTimer = 34 + Math.random() * 22;
+    }
+
+    // Gentle warm nostalgic 90s afternoon plucked pentatonic motif (faster & livelier during Fever!)
+    this.melodyTimer -= dt;
+    if (this.melodyTimer <= 0) {
+      this.playMelodyPluck(feverActive);
+      this.melodyTimer = feverActive ? 0.34 : 0.78 + (this.melodyStep % 3 === 0 ? 0.28 : 0);
     }
 
     // Warm echoing Bedug Masjid as Magrib approaches (17:50!)
@@ -595,6 +643,177 @@ export class AudioManager {
       gain.connect(this.sfxGain);
       osc.start(now);
       osc.stop(now + 0.1);
+    } catch {
+      // Ignore
+    }
+  }
+
+  public playPasarBell(): void {
+    if (!this.ctx || !this.bgmGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const panner =
+        typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
+      if (panner) {
+        panner.pan.value = (Math.random() - 0.5) * 0.9;
+        panner.connect(this.bgmGain);
+      }
+      const dest = panner ?? this.bgmGain;
+      [0, 0.11, 0.22, 0.42, 0.53].forEach((off) => {
+        if (!this.ctx) return;
+        const start = now + off;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(2480, start);
+        osc.frequency.exponentialRampToValueAtTime(2390, start + 0.08);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.linearRampToValueAtTime(0.036, start + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.095);
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(start);
+        osc.stop(start + 0.11);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  private playKuePutuWhistle(): void {
+    if (!this.ctx || !this.bgmGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1680, now);
+      osc.frequency.linearRampToValueAtTime(1820, now + 0.45);
+      osc.frequency.linearRampToValueAtTime(1750, now + 1.35);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.022, now + 0.22);
+      gain.gain.setValueAtTime(0.02, now + 1.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.55);
+      osc.connect(gain);
+      gain.connect(this.bgmGain);
+      osc.start(now);
+      osc.stop(now + 1.6);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private playMelodyPluck(feverActive: boolean): void {
+    if (!this.ctx || !this.bgmGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const note = this.soreMelody[this.melodyStep % this.soreMelody.length];
+      this.melodyStep++;
+      const freq = feverActive ? note * 1.25 : note;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = feverActive ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(feverActive ? 0.048 : 0.024, now + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + (feverActive ? 0.32 : 0.65));
+      osc.connect(gain);
+      gain.connect(this.bgmGain);
+      osc.start(now);
+      osc.stop(now + 0.68);
+    } catch {
+      // Ignore
+    }
+  }
+
+  public playLungeDash(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(480, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.16);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.15, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } catch {
+      // Ignore
+    }
+  }
+
+  public playFeverStart(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+        if (!this.ctx || !this.sfxGain) return;
+        const start = now + i * 0.055;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.19, start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.55);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(start);
+        osc.stop(start + 0.58);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  public playPowerUpPickup(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      [659.25, 880.0, 1174.66].forEach((f, i) => {
+        if (!this.ctx || !this.sfxGain) return;
+        const start = now + i * 0.06;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.17, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.34);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(start);
+        osc.stop(start + 0.36);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  public playCoinUpgrade(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      [987.77, 1318.51].forEach((f, i) => {
+        if (!this.ctx || !this.sfxGain) return;
+        const start = now + i * 0.07;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.16, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.28);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(start);
+        osc.stop(start + 0.3);
+      });
     } catch {
       // Ignore
     }
