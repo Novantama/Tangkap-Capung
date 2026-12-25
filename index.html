@@ -267,9 +267,6 @@
         <!-- Floating Score Popups -->
         <div id="floating-score-layer" class="floating-score-layer"></div>
 
-        <!-- Toast feedback -->
-        <div id="toast-container" class="toast-container"></div>
-
         <!-- Catch Species Popup Card -->
         <div id="catch-popup" class="catch-popup hidden" role="status" aria-live="polite">
           <div id="catch-popup-art" class="catch-popup-art"></div>
@@ -367,6 +364,9 @@
           </button>
         </div>
       </div>
+
+      <!-- Toast feedback (root-level so it stays visible above all modals) -->
+      <div id="toast-container" class="toast-container"></div>
 
       <!-- Context Lost Recovery Banner -->
       <div id="context-lost-banner" class="context-lost-banner hidden" role="alert">

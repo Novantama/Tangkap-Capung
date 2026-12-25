@@ -293,6 +293,8 @@ export class GameEngine {
       setQuality: (q: GraphicsQuality) => this.setQuality(q),
       triggerMagribEnd: () => {
         this.session.triggerMagribEnd();
+        this.audio.setFocusMuffle(false);
+        this.syncGameplayLookActive();
         this.emitHud();
         this.callbacks.onDayEnd(this.buildSnapshot());
       },
@@ -951,6 +953,10 @@ export class GameEngine {
       dpr: this.renderer.getPixelRatio(),
       isNewRecord: this.session.isNewRecord,
     };
+  }
+
+  public getHudSnapshot(): HudSnapshot {
+    return this.buildSnapshot();
   }
 
   public getDiscoveredCount(): number {

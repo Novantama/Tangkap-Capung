@@ -118,6 +118,15 @@ let hintFadeTimer: number | null = null;
 let catchPopupTimer: number | null = null;
 let catchPopupHideTimer: number | null = null;
 let lastCaughtSpeciesName = '';
+let downloadFeedbackTimer: number | null = null;
+
+function refreshEndCoinsLine(roundCoinsOverride?: number): void {
+  const endCoinsLine = getOptionalEl('end-coins-line');
+  if (!endCoinsLine) return;
+  const roundCoins = roundCoinsOverride ?? lastSnapshot?.roundCoins ?? 0;
+  const totalCoins = getActiveSave().coins;
+  endCoinsLine.textContent = `💰 Koin Sore Ini: +Rp ${roundCoins.toLocaleString('id-ID')} • Tabungan: Rp ${totalCoins.toLocaleString('id-ID')}`;
+}
 
 function hideCatchPopup(): void {
   const el = getOptionalEl('catch-popup');
@@ -273,6 +282,7 @@ function renderShop(): void {
         showToast(`${item.icon} ${item.name} naik ke Level ${res.newLevel}!`, 'rainbow');
         renderShop();
         refreshStartBadges();
+        refreshEndCoinsLine();
       } else if (res.reason) {
         showToast(res.reason, 'warn');
       }
@@ -291,7 +301,7 @@ function toggleShop(force?: boolean): void {
     renderShop();
   }
   shopModal.classList.toggle('hidden', !shopOpen);
-  if (startScreen.classList.contains('hidden')) {
+  if (startScreen.classList.contains('hidden') && endScreen.classList.contains('hidden')) {
     engine?.setPaused(shopOpen || bookOpen || pauseOpen);
   }
 }
@@ -702,7 +712,7 @@ function toggleBook(force?: boolean): void {
     if (shopOpen) toggleShop(false);
   }
   bookModal.classList.toggle('hidden', !bookOpen);
-  if (startScreen.classList.contains('hidden')) {
+  if (startScreen.classList.contains('hidden') && endScreen.classList.contains('hidden')) {
     engine?.setPaused(bookOpen || pauseOpen || shopOpen);
   }
   if (bookOpen) renderBook();
@@ -739,6 +749,8 @@ function toggleDebug(): void {
 }
 
 function showEndScreen(snap: HudSnapshot): void {
+  lastSnapshot = snap;
+  hideCatchPopup();
   const discoveredCount = Object.values(snap.speciesCaught).filter((n) => n > 0).length;
   const endScore = getOptionalEl('end-score');
   const endTotal = getOptionalEl('end-total');
@@ -746,15 +758,21 @@ function showEndScreen(snap: HudSnapshot): void {
   const endCombo = getOptionalEl('end-combo');
   const endRecordBadge = getOptionalEl('end-record-badge');
   const endRank = getOptionalEl('end-rank-title');
-  const endCoinsLine = getOptionalEl('end-coins-line');
+  const btnDownload = getOptionalEl<HTMLButtonElement>('btn-download-card');
 
   if (endScore) endScore.textContent = snap.score.toLocaleString('id-ID');
   if (endTotal) endTotal.textContent = String(snap.totalCaught);
   if (endSpecies) endSpecies.textContent = `${discoveredCount}/${SPECIES_LIST.length}`;
   if (endCombo) endCombo.textContent = `x${snap.bestCombo}`;
   if (endRank) endRank.textContent = snap.rankTitle;
-  if (endCoinsLine) {
-    endCoinsLine.textContent = `💰 Koin Sore Ini: +Rp ${snap.roundCoins.toLocaleString('id-ID')} • Tabungan: Rp ${snap.coins.toLocaleString('id-ID')}`;
+  refreshEndCoinsLine(snap.roundCoins);
+  if (downloadFeedbackTimer !== null) {
+    window.clearTimeout(downloadFeedbackTimer);
+    downloadFeedbackTimer = null;
+  }
+  if (btnDownload) {
+    btnDownload.textContent = '🖼️ Unduh Kartu Hasil';
+    btnDownload.classList.remove('btn-download-done');
   }
   endRecordBadge?.classList.toggle('hidden', !snap.isNewRecord);
   feverVignette?.classList.add('hidden');
@@ -1047,16 +1065,38 @@ getOptionalEl('btn-photo-exit')?.addEventListener('click', () => {
   setPhotoModeUI(active);
 });
 
-getOptionalEl('btn-download-card')?.addEventListener('click', () => {
-  if (lastSnapshot) {
-    downloadEndCard(lastSnapshot);
+bookModal.addEventListener('click', (e) => {
+  if (e.target === bookModal) toggleBook(false);
+});
+shopModal?.addEventListener('click', (e) => {
+  if (e.target === shopModal) toggleShop(false);
+});
+
+getOptionalEl('btn-download-card')?.addEventListener('click', (e) => {
+  const btn = e.currentTarget as HTMLButtonElement;
+  const snap = lastSnapshot ?? engine?.getHudSnapshot() ?? null;
+  if (!snap) {
+    showToast('Data hasil sore belum tersedia.', 'warn');
+    return;
+  }
+  try {
+    downloadEndCard(snap);
     showToast('🖼️ Kartu hasil sore berhasil diunduh!');
+    btn.textContent = '✅ Kartu Tersimpan!';
+    btn.classList.add('btn-download-done');
+    if (downloadFeedbackTimer !== null) window.clearTimeout(downloadFeedbackTimer);
+    downloadFeedbackTimer = window.setTimeout(() => {
+      btn.textContent = '🖼️ Unduh Kartu Hasil';
+      btn.classList.remove('btn-download-done');
+      downloadFeedbackTimer = null;
+    }, 2200);
+  } catch (err) {
+    console.error('[ShareCard] Download error:', err);
+    showToast('Gagal mengunduh kartu hasil.', 'warn');
   }
 });
 getOptionalEl('btn-end-book')?.addEventListener('click', () => {
-  renderBook();
-  bookModal.classList.remove('hidden');
-  bookOpen = true;
+  toggleBook(true);
 });
 getOptionalEl('btn-restart')?.addEventListener('click', () => {
   endScreen.classList.add('hidden');

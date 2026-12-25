@@ -2,11 +2,32 @@ import { SPECIES_LIST, type HudSnapshot } from './types';
 
 function triggerDownload(dataUrl: string, filename: string): void {
   const link = document.createElement('a');
-  link.href = dataUrl;
+  let objectUrl: string | null = null;
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (dataUrl.startsWith('data:') && commaIdx > 0) {
+      const mimeMatch = dataUrl.slice(5, commaIdx).match(/^([^;]+)/);
+      const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+      const bin = atob(dataUrl.slice(commaIdx + 1));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      link.href = objectUrl;
+    } else {
+      link.href = dataUrl;
+    }
+  } catch {
+    link.href = dataUrl;
+  }
   link.download = filename;
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  if (objectUrl) {
+    const urlToRevoke = objectUrl;
+    window.setTimeout(() => URL.revokeObjectURL(urlToRevoke), 15000);
+  }
 }
 
 /**
