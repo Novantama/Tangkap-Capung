@@ -46,12 +46,12 @@ export class VfxSystem {
     fireflyTex.colorSpace = THREE.SRGBColorSpace;
 
     // 1. Floating Golden Pollen / Amber Glow Motes (`vfx_getah_emas_glow.png`)
-    const pollenGeo = new THREE.PlaneGeometry(0.14, 0.14);
+    const pollenGeo = new THREE.PlaneGeometry(0.065, 0.065);
     const pollenMat = new THREE.MeshBasicMaterial({
       map: sapGlowTex,
       color: new THREE.Color(1.45, 1.18, 0.68),
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.38,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
@@ -74,7 +74,7 @@ export class VfxSystem {
     this.group.add(this.pollenInst);
 
     // 2. Bioluminescent Dusk Fireflies (`vfx_kunang_sore.png`, HDR > 1.8 for selective bloom)
-    const ffGeo = new THREE.PlaneGeometry(0.24, 0.24);
+    const ffGeo = new THREE.PlaneGeometry(0.15, 0.15);
     this.fireflyMat = new THREE.MeshBasicMaterial({
       map: fireflyTex,
       color: new THREE.Color(1.65, 2.15, 0.58),

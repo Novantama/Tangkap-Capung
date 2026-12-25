@@ -94,6 +94,11 @@ export class WorldController {
     );
     this.dragonflies = new DragonflyManager(this.env);
     this.vfx = new VfxSystem();
+    this.env.water.excludeFromReflection.push(
+      this.vfx.group,
+      this.sky.starsPoints,
+      this.dragonflies.fxGroup,
+    );
 
     scene.add(this.sky.group);
     scene.add(this.env.group);

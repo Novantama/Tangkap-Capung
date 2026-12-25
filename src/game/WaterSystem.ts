@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import {
-  ORGANIC_POND_CENTROID,
-  ORGANIC_POND_POINTS,
   ORGANIC_POND_WATER_Y,
   signedDistToOrganicPond,
 } from './OrganicPondSpec';
@@ -19,6 +17,7 @@ import { assetUrl } from './WebGLPreflight';
  */
 export class WaterSystem {
   public readonly mesh: THREE.Mesh;
+  public readonly excludeFromReflection: THREE.Object3D[] = [];
   private readonly reflectRT: THREE.WebGLRenderTarget;
   private readonly reflectCam = new THREE.PerspectiveCamera();
   private readonly clipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.01);
@@ -73,49 +72,34 @@ export class WaterSystem {
       uWaterNormalMap: { value: waterNorTex },
     };
 
-    // Build true organic asymmetric pond geometry from `pond-organic-contour.json` (expanded +0.65m under muddy bank)
-    const shape = new THREE.Shape();
-    ORGANIC_POND_POINTS.forEach(([px, pz], idx) => {
-      const dx = px - ORGANIC_POND_CENTROID.x;
-      const dz = pz - ORGANIC_POND_CENTROID.y;
-      const len = Math.max(0.01, Math.hypot(dx, dz));
-      const ex = px + (dx / len) * 0.65;
-      const ez = pz + (dz / len) * 0.65;
-      // RotateX(-PI/2) maps (shapeX, shapeY, 0) -> (shapeX, 0, -shapeY), so shapeY = -ez!
-      if (idx === 0) shape.moveTo(ex, -ez);
-      else shape.lineTo(ex, -ez);
-    });
-    shape.closePath();
-
-    const geo = new THREE.ShapeGeometry(shape, 1);
+    // Subdivided grid pond plane with exact per-vertex signed distance to organic shoreline
+    const geo = new THREE.PlaneGeometry(22.5, 16.0, 36, 30);
     geo.rotateX(-Math.PI / 2);
+    geo.translate(0.0, 0.0, 6.0);
 
-    // Precompute smooth organic shoreline factor (0 = deep center, 1 = shoreline) per vertex!
     const posAttr = geo.attributes.position as THREE.BufferAttribute;
-    const shoreAttr = new Float32Array(posAttr.count);
+    const sdAttr = new Float32Array(posAttr.count);
     for (let i = 0; i < posAttr.count; i++) {
       const vx = posAttr.getX(i);
       const vz = posAttr.getZ(i);
-      const sd = signedDistToOrganicPond(vx, vz);
-      // sd is negative inside water (~-5m at center) -> 0 at shoreline -> +0.65 at expanded outer edge
-      shoreAttr[i] = THREE.MathUtils.clamp(1.0 + sd / 3.8, 0.0, 1.0);
+      sdAttr[i] = signedDistToOrganicPond(vx, vz);
     }
-    geo.setAttribute('aShore', new THREE.BufferAttribute(shoreAttr, 1));
+    geo.setAttribute('aSignedDist', new THREE.BufferAttribute(sdAttr, 1));
 
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       transparent: true,
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
-        attribute float aShore;
+        attribute float aSignedDist;
         uniform mat4 uTexMatrix;
         varying vec2 vUv;
         varying vec3 vWorldPos;
         varying vec4 vReflUv;
-        varying float vShore;
+        varying float vSignedDist;
         void main() {
           vUv = uv;
-          vShore = aShore;
+          vSignedDist = aSignedDist;
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vWorldPos = wp.xyz;
           vReflUv = uTexMatrix * wp;
@@ -135,7 +119,7 @@ export class WaterSystem {
         varying vec2 vUv;
         varying vec3 vWorldPos;
         varying vec4 vReflUv;
-        varying float vShore;
+        varying float vSignedDist;
 
         float waveHeight(vec2 p, float t) {
           float h = 0.0;
@@ -158,68 +142,68 @@ export class WaterSystem {
         }
 
         void main() {
+          if (vSignedDist > 0.48) discard;
+
           vec2 p = vWorldPos.xz;
           float eps = 0.06;
           float hL = waveHeight(p - vec2(eps, 0.0), uTime);
           float hR = waveHeight(p + vec2(eps, 0.0), uTime);
           float hD = waveHeight(p - vec2(0.0, eps), uTime);
           float hU = waveHeight(p + vec2(0.0, eps), uTime);
-          vec3 waveN = normalize(vec3((hL - hR) * 6.5, 1.0, (hD - hU) * 6.5));
+          vec3 waveN = normalize(vec3((hL - hR) * 5.2, 1.0, (hD - hU) * 5.2));
           vec2 nUv1 = p * 0.24 + vec2(uTime * 0.032, -uTime * 0.022);
           vec2 nUv2 = p * 0.37 + vec2(-uTime * 0.026, uTime * 0.028);
           vec3 mapN1 = texture2D(uWaterNormalMap, nUv1).rgb * 2.0 - 1.0;
           vec3 mapN2 = texture2D(uWaterNormalMap, nUv2).rgb * 2.0 - 1.0;
-          vec3 microN = normalize(vec3((mapN1.x + mapN2.x) * 0.16, 1.0, (mapN1.y + mapN2.y) * 0.16));
-          vec3 N = normalize(waveN + vec3(microN.x, 0.0, microN.z) * 0.55);
+          vec3 microN = normalize(vec3((mapN1.x + mapN2.x) * 0.14, 1.0, (mapN1.y + mapN2.y) * 0.14));
+          vec3 N = normalize(waveN + vec3(microN.x, 0.0, microN.z) * 0.48);
 
           vec3 V = normalize(cameraPosition - vWorldPos + vec3(1e-5));
           vec3 L = normalize(uSunDir + vec3(1e-5));
           float NdotV = clamp(dot(N, V), 0.001, 1.0);
-          // Schlick Fresnel for water (IOR 1.333 => F0 ~ 0.02)
           float fresnel = 0.02 + 0.98 * pow(max(0.0001, 1.0 - NdotV), 4.2);
 
-          // True organic shoreline depth computed per-fragment across the asymmetric basin (0 center -> 1 shoreline)
-          vec2 pondRel = (vWorldPos.xz - vec2(0.0, 6.2)) / vec2(9.4, 6.4);
-          float radial = clamp(length(pondRel) * 0.92 + sin(atan(pondRel.y, pondRel.x) * 3.0) * 0.06, 0.0, 1.0);
-          float depth = clamp((1.0 - radial * radial) * 0.95, 0.08, 1.0);
+          // Exact organic shoreline depth from signed distance to asymmetric contour
+          float depth = clamp(-vSignedDist / 3.2, 0.04, 1.0);
+          float shoreFactor = clamp(1.0 - (-vSignedDist) / 1.4, 0.0, 1.0);
 
-          // Animated golden-hour underwater caustics on shallow rim
-          float c1 = abs(sin((p.x + N.x * 0.9) * 3.4 + uTime * 1.3) * cos((p.y + N.z * 0.9) * 3.1 - uTime * 1.1));
-          float c2 = abs(sin((p.x - p.y) * 2.8 - uTime * 1.6));
-          float caustic = smoothstep(0.45, 0.98, c1 * 0.7 + c2 * 0.5) * (1.0 - depth * 0.65);
+          // Soft organic underwater caustics on shallow muddy rim
+          float c1 = abs(sin((p.x + N.x * 0.7) * 2.6 + uTime * 1.1) * cos((p.y + N.z * 0.7) * 2.3 - uTime * 0.95));
+          float c2 = abs(sin((p.x - p.y) * 2.1 - uTime * 1.3));
+          float caustic = smoothstep(0.55, 0.98, c1 * 0.65 + c2 * 0.45) * (1.0 - depth * 0.75) * 0.52;
 
-          // Beer-Lambert shallow emerald-olive -> deep dark pond teal absorption
-          vec3 shallowCol = vec3(0.14, 0.22, 0.14) + uSunColor * vec3(0.16, 0.15, 0.09) * caustic;
-          vec3 deepCol = vec3(0.02, 0.075, 0.068);
-          vec3 transmittance = exp(-vec3(1.8, 0.95, 1.25) * depth * 1.8);
+          // Beer-Lambert shallow emerald-olive -> deep pond teal absorption
+          vec3 shallowCol = vec3(0.12, 0.20, 0.13) + uSunColor * vec3(0.14, 0.13, 0.08) * caustic;
+          vec3 deepCol = vec3(0.02, 0.072, 0.064);
+          vec3 transmittance = exp(-vec3(1.8, 0.95, 1.25) * depth * 1.65);
           vec3 waterBody = mix(deepCol, shallowCol, transmittance.g);
 
-          // Planar Mirror Reflection on Ultra, or lush zero-cost tropical canopy Fresnel sky on High/Medium/Low
+          // Planar Mirror Reflection on Ultra, or lush tropical canopy Fresnel sky
           vec3 reflDir = reflect(-V, N);
           vec3 canopyTint = mix(vec3(0.09, 0.19, 0.11), uSkyColor * 0.78, smoothstep(0.0, 0.48, max(reflDir.y, 0.0)));
           vec3 reflCol = canopyTint;
           if (uHasReflection > 0.5 && vReflUv.w > 0.001) {
             vec2 projUv = vReflUv.xy / vReflUv.w;
-            projUv += N.xz * (0.042 + 0.022 * depth);
+            projUv += N.xz * (0.036 + 0.018 * depth);
             projUv = clamp(projUv, vec2(0.002), vec2(0.998));
             vec3 sampled = texture2D(uReflectMap, projUv).rgb;
             reflCol = mix(canopyTint, max(sampled, vec3(0.0)), 0.88);
           }
 
-          // GGX-like sharp sun specular glint (HDR > 1.4 feeds selective mipmap bloom!)
+          // Sharp sun specular glint
           vec3 H = normalize(L + V + vec3(1e-5));
           float NdotH = max(dot(N, H), 0.0);
-          float specBroad = pow(max(0.0001, NdotH), 42.0) * 0.42;
-          float specSharp = pow(max(0.0001, NdotH), 260.0) * 3.2;
+          float specBroad = pow(max(0.0001, NdotH), 42.0) * 0.36;
+          float specSharp = pow(max(0.0001, NdotH), 260.0) * 2.8;
 
           // Subtle meniscus foam edge where water laps against muddy stones
-          float foam = smoothstep(0.86, 0.98, radial + sin(p.x * 5.0 + uTime) * 0.025) * 0.18;
+          float foam = smoothstep(0.75, 0.98, shoreFactor) * 0.12;
 
           vec3 col = mix(waterBody, reflCol, clamp(0.16 + fresnel * 0.82, 0.0, 0.94));
           col += uSunColor * (specBroad + specSharp);
-          col = mix(col, vec3(0.86, 0.84, 0.78), foam);
+          col = mix(col, vec3(0.84, 0.82, 0.74), foam);
 
-          float alpha = mix(0.94, 0.34, smoothstep(0.76, 1.0, radial));
+          float alpha = smoothstep(0.45, -0.28, vSignedDist) * 0.94;
           gl_FragColor = vec4(max(col, vec3(0.0)), alpha);
         }
       `,
@@ -290,9 +274,11 @@ export class WaterSystem {
     const prevClip = renderer.clippingPlanes;
     const prevLocalClip = renderer.localClippingEnabled;
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
+    const prevExcludeVis = this.excludeFromReflection.map((obj) => obj.visible);
 
     try {
       this.mesh.visible = false;
+      for (const obj of this.excludeFromReflection) obj.visible = false;
       renderer.shadowMap.autoUpdate = false;
       renderer.localClippingEnabled = true;
       renderer.clippingPlanes = [this.clipPlane];
@@ -308,6 +294,9 @@ export class WaterSystem {
       renderer.localClippingEnabled = prevLocalClip;
       renderer.shadowMap.autoUpdate = prevShadowAuto;
       renderer.setRenderTarget(prevTarget);
+      this.excludeFromReflection.forEach((obj, i) => {
+        obj.visible = prevExcludeVis[i];
+      });
       this.mesh.visible = true;
     }
   }

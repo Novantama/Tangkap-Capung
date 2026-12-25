@@ -222,6 +222,12 @@ export class Environment {
   private readonly jarInteriorGroup = new THREE.Group();
   private readonly hangingKites: THREE.Object3D[] = [];
   private readonly tropicalTrees: TropicalTreesHandle;
+  private readonly nangkaWindUniforms = {
+    uTime: { value: 0 },
+    uWind: { value: 0.2 },
+    uSunDir: { value: new THREE.Vector3(0.4, 0.4, -0.8) },
+    uSunColor: { value: new THREE.Color(0xffe1a8) },
+  };
   private jarCount = 0;
 
   private readonly jarBenchPos = { x: -5.2, z: -5.8 };
@@ -296,6 +302,7 @@ export class Environment {
     this.heroPropsRoot.add(bridge.group);
     this.debugRefs.pier = bridge.group;
     this.buildOrganicPondShoreReeds();
+    this.buildDistantTreelineBelt();
     this.tropicalTrees = buildTropicalTrees3D(getTerrainHeight);
     this.foliageRoot.add(this.tropicalTrees.group);
     this.buildUtilityWires();
@@ -582,6 +589,130 @@ export class Environment {
     this.foliageRoot.add(reedInst);
   }
 
+  /**
+   * Single-draw-call distant 3D kampung treeline silhouette belt bridging flat outer
+   * ground and the sunset horizon while keeping a sunset gap at azimuth -1.25 ± 0.25.
+   */
+  private buildDistantTreelineBelt(): void {
+    const loader = new THREE.TextureLoader();
+    const treeTex = loader.load(assetUrl('assets/ultimate/sprites/14_pohon_mangga_kampung_alpha.png'));
+    treeTex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshStandardMaterial({
+      map: treeTex,
+      color: 0x6d7d5c,
+      alphaTest: 0.45,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+      envMapIntensity: 0.35,
+    });
+
+    const w = 7.5;
+    const h = 6.8;
+    const hw = w * 0.5;
+    const pos: number[] = [];
+    const nrm: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let p = 0; p < 3; p++) {
+      const ang = (p / 3) * Math.PI;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const base = p * 4;
+      pos.push(-hw * ca, 0, -hw * sa, hw * ca, 0, hw * sa, -hw * ca, h, -hw * sa, hw * ca, h, hw * sa);
+      nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      uv.push(0, 0, 1, 0, 0, 1, 1, 1);
+      idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+
+    const spots: { x: number; z: number; rot: number; sc: number }[] = [];
+    const total = 44;
+    for (let i = 0; i < total; i++) {
+      const a = (i / total) * Math.PI * 2 + Math.sin(i * 2.7) * 0.05;
+      // Leave sunset corridor open around azimuth -1.25 ± 0.25 (sin(-1.25), -cos(-1.25))
+      const azDiff = Math.abs(Math.atan2(Math.sin(a - -1.25), Math.cos(a - -1.25)));
+      if (azDiff < 0.25) continue;
+      const r = 34 + (i % 5) * 3.4 + Math.sin(i * 1.9) * 1.8;
+      const x = Math.sin(a) * r;
+      const z = -Math.cos(a) * r;
+      spots.push({ x, z, rot: i * 1.17, sc: 0.85 + (i % 4) * 0.16 });
+    }
+
+    const inst = new THREE.InstancedMesh(geo, mat, spots.length);
+    inst.receiveShadow = false;
+    inst.castShadow = false;
+    const dummy = new THREE.Object3D();
+    spots.forEach((s, i) => {
+      dummy.position.set(s.x, getTerrainHeight(s.x, s.z) - 0.55, s.z);
+      dummy.rotation.set(0, s.rot, 0);
+      dummy.scale.set(s.sc * 1.05, s.sc * (0.88 + (i % 3) * 0.12), s.sc * 1.05);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    this.foliageRoot.add(inst);
+  }
+
+  private addInstancedFromTemplate(
+    targetGroup: THREE.Group,
+    template: THREE.Object3D,
+    placements: { x: number; y: number; z: number; rotY: number; scale: number; sinkY?: number }[],
+    castShadow: boolean,
+    receiveShadow: boolean,
+    groundAlign = true,
+  ): void {
+    if (placements.length === 0) return;
+    const clone = template.clone(true);
+    clone.position.set(0, 0, 0);
+    clone.rotation.set(0, 0, 0);
+    clone.scale.setScalar(1);
+    clone.updateMatrixWorld(true);
+
+    const groundOffset = groundAlign ? -new THREE.Box3().setFromObject(clone).min.y : 0;
+    const parts: { geo: THREE.BufferGeometry; mat: THREE.Material | THREE.Material[]; localMat: THREE.Matrix4 }[] = [];
+
+    clone.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.envMapIntensity = 0.72;
+          }
+        }
+        parts.push({
+          geo: m.geometry,
+          mat: m.material,
+          localMat: m.matrixWorld.clone(),
+        });
+      }
+    });
+
+    const dummy = new THREE.Object3D();
+    const instMat = new THREE.Matrix4();
+    for (const part of parts) {
+      const inst = new THREE.InstancedMesh(part.geo, part.mat, placements.length);
+      inst.castShadow = castShadow;
+      inst.receiveShadow = receiveShadow;
+      for (let i = 0; i < placements.length; i++) {
+        const p = placements[i];
+        dummy.position.set(p.x, p.y + (groundOffset - (p.sinkY ?? 0)) * p.scale, p.z);
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.scale.setScalar(p.scale);
+        dummy.updateMatrix();
+        instMat.multiplyMatrices(dummy.matrix, part.localMat);
+        inst.setMatrixAt(i, instMat);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      targetGroup.add(inst);
+    }
+  }
+
   private buildUtilityWires(): void {
     const wireMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
     const poles = UTILITY_POLE_SPOTS.map(
@@ -630,36 +761,86 @@ export class Environment {
   }
 
   public attachLoadedAssets(bundle: LoadedAssetBundle): void {
-    // 1. Pohon Nangka Besar di sisi timur pekarangan
+    // 1. Pohon Nangka Besar di sisi timur pekarangan (Sculpted organic Blender 5.3 hero!)
     if (bundle.pohon_nangka) {
       const ty = getTerrainHeight(TREE_POS.x, TREE_POS.z);
-      const nangka = placeExactModel(bundle.pohon_nangka.scene, TREE_POS.x, ty, TREE_POS.z, -0.5, 1.0, true, true, true, 0.06);
+      const nangka = placeExactModel(bundle.pohon_nangka.scene, TREE_POS.x, ty, TREE_POS.z, -0.5, 1.0, true, true, true, 0.08);
+      const barkPbr = loadHyperPBRTexture(assetUrl('assets/jackfruit-bark.jpg'), {
+        repeatX: 2,
+        repeatY: 2,
+        normalStrength: 2.8,
+        baseRoughness: 0.88,
+        roughnessVariance: 0.24,
+      });
       const jfPbr = loadHyperPBRTexture(assetUrl('assets/jackfruit-skin-nb.png'), {
         repeatX: 2,
         repeatY: 2,
         normalStrength: 3.4,
-        baseRoughness: 0.66,
-        roughnessVariance: 0.32,
+        baseRoughness: 0.62,
+        roughnessVariance: 0.30,
       });
       nangka.traverse((o) => {
         if (!(o as THREE.Mesh).isMesh) return;
         const mesh = o as THREE.Mesh;
         const lowName = o.name.toLowerCase();
-        if (lowName.includes('canopy')) {
-          const mat = mesh.material as THREE.MeshStandardMaterial;
-          mat.alphaTest = 0.42;
-          mat.transparent = false;
-          mat.side = THREE.DoubleSide;
+        const hasVC = Boolean(mesh.geometry.attributes.color);
+        if (lowName.includes('trunk') || lowName.includes('stem')) {
+          mesh.material = new THREE.MeshStandardMaterial({
+            map: barkPbr.map,
+            normalMap: barkPbr.normalMap,
+            normalScale: new THREE.Vector2(1.35, 1.35),
+            roughnessMap: barkPbr.roughnessMap,
+            roughness: 0.88,
+            vertexColors: hasVC,
+            envMapIntensity: 0.48,
+          });
         } else if (lowName.includes('buahnangka')) {
           mesh.material = new THREE.MeshStandardMaterial({
             map: jfPbr.map,
             normalMap: jfPbr.normalMap,
-            normalScale: new THREE.Vector2(1.4, 1.4),
+            normalScale: new THREE.Vector2(1.5, 1.5),
             roughnessMap: jfPbr.roughnessMap,
-            roughness: 0.72,
+            roughness: 0.62,
             metalness: 0.02,
-            envMapIntensity: 0.65,
+            vertexColors: hasVC,
+            envMapIntensity: 0.58,
           });
+        } else if (lowName.includes('canopy')) {
+          const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+          mat.alphaTest = 0.40;
+          mat.transparent = false;
+          mat.side = THREE.DoubleSide;
+          mat.roughness = 0.48;
+          mat.vertexColors = hasVC;
+          mat.envMapIntensity = 0.55;
+          mat.onBeforeCompile = (shader) => {
+            shader.uniforms.uTime = this.nangkaWindUniforms.uTime;
+            shader.uniforms.uWind = this.nangkaWindUniforms.uWind;
+            shader.uniforms.uSunDir = this.nangkaWindUniforms.uSunDir;
+            shader.uniforms.uSunColor = this.nangkaWindUniforms.uSunColor;
+            shader.vertexShader =
+              `uniform float uTime;\nuniform float uWind;\n` +
+              shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                 float tipW = smoothstep(2.6, 6.5, position.y) * clamp(length(position.xz) / 2.8, 0.15, 1.0);
+                 float ph = uTime * (1.55 + uWind * 1.45) + position.x * 0.72 + position.z * 0.58;
+                 float swayAmp = (0.045 + uWind * 0.085) * tipW;
+                 transformed.x += sin(ph) * swayAmp;
+                 transformed.z += cos(ph * 0.83) * swayAmp * 0.75;
+                 transformed.y += sin(ph * 1.9 + position.x * 1.4) * swayAmp * 0.35;`,
+              );
+            shader.fragmentShader =
+              `uniform vec3 uSunDir;\nuniform vec3 uSunColor;\n` +
+              shader.fragmentShader.replace(
+                '#include <opaque_fragment>',
+                `float sss = pow(max(0.0, dot(normalize(vViewPosition + vec3(1e-5)), -normalize(uSunDir + vec3(1e-5)))), 2.5);
+                 outgoingLight += diffuseColor.rgb * uSunColor * sss * 0.35;
+                 #include <opaque_fragment>`,
+              );
+          };
+          mat.customProgramCacheKey = () => 'nangka-canopy-wind-sss-v1';
+          mesh.material = mat;
         }
       });
       this.heroPropsRoot.add(nangka);
@@ -731,46 +912,83 @@ export class Environment {
         });
       }
 
-      // G. Lotus pads & blossoms floating on organic pond water surface
+      // G. Lotus pads & blossoms floating on organic pond water surface (InstancedMesh!)
       const padSrc = getPart('LotusPad');
       const blossomSrc = getPart('LotusBlossom');
       if (padSrc) {
-        this.lotusPerches.forEach((p, idx) => {
-          this.heroPropsRoot.add(placeExactModel(padSrc, p.x, ORGANIC_POND_WATER_Y + 0.015, p.z, idx * 1.4, 0.95 + (idx % 3) * 0.16, false, false, true));
-          if (blossomSrc && idx % 2 === 0) {
-            this.heroPropsRoot.add(placeExactModel(blossomSrc, p.x + 0.16, ORGANIC_POND_WATER_Y + 0.03, p.z - 0.12, idx * 0.9, 1.0, false, true, true));
-          }
-        });
+        this.addInstancedFromTemplate(
+          this.heroPropsRoot,
+          padSrc,
+          this.lotusPerches.map((p, idx) => ({
+            x: p.x,
+            y: ORGANIC_POND_WATER_Y + 0.015,
+            z: p.z,
+            rotY: idx * 1.4,
+            scale: 0.95 + (idx % 3) * 0.16,
+          })),
+          false,
+          true,
+          false,
+        );
+      }
+      if (blossomSrc) {
+        this.addInstancedFromTemplate(
+          this.heroPropsRoot,
+          blossomSrc,
+          this.lotusPerches
+            .filter((_, idx) => idx % 2 === 0)
+            .map((p, idx) => ({
+              x: p.x + 0.16,
+              y: ORGANIC_POND_WATER_Y + 0.03,
+              z: p.z - 0.12,
+              rotY: idx * 1.8,
+              scale: 1.0,
+            })),
+          false,
+          true,
+          false,
+        );
       }
 
-      // H. Cattail reeds strictly rooted on organic pond bank
+      // H. Cattail reeds strictly rooted on organic pond bank (InstancedMesh!)
       const reedSrc = getPart('CattailReed');
       if (reedSrc) {
+        const reedPlacements: { x: number; y: number; z: number; rotY: number; scale: number; sinkY: number }[] = [];
         for (const rc of this.reedCenters) {
           for (let i = 0; i < 5; i++) {
             const a = (i / 5) * Math.PI * 2 + 0.3;
             const r = 0.45 + (i % 3) * 0.42;
             const [rx, rz] = pushOntoPondBank(rc.x + Math.cos(a) * r, rc.y + Math.sin(a) * r, 0.48);
-            this.heroPropsRoot.add(placeExactModel(reedSrc, rx, getTerrainHeight(rx, rz), rz, a, 0.85 + (i % 3) * 0.16, true, true, true, 0.18));
+            reedPlacements.push({
+              x: rx,
+              y: getTerrainHeight(rx, rz),
+              z: rz,
+              rotY: a,
+              scale: 0.85 + (i % 3) * 0.16,
+              sinkY: 0.18,
+            });
           }
         }
+        this.addInstancedFromTemplate(this.heroPropsRoot, reedSrc, reedPlacements, false, true, true);
       }
     }
 
-    // 4. Asymmetric 3D river stones on `pond-organic-contour.json` `riverStoneAnchorsXZ`!
+    // 4. Asymmetric 3D river stones on `pond-organic-contour.json` `riverStoneAnchorsXZ` (InstancedMesh!)
     if (bundle.rock_01 || bundle.rock_02) {
+      const rock1Placements: { x: number; y: number; z: number; rotY: number; scale: number; sinkY: number }[] = [];
+      const rock2Placements: { x: number; y: number; z: number; rotY: number; scale: number; sinkY: number }[] = [];
       ORGANIC_POND_STONE_ANCHORS.forEach(([rx, rz], i) => {
-        const src = i % 2 === 0 && bundle.rock_01 ? bundle.rock_01.scene : bundle.rock_02?.scene;
-        if (!src) return;
-        this.heroPropsRoot.add(placeExactModel(src, rx, getTerrainHeight(rx, rz), rz, i * 1.25, 0.95 + (i % 3) * 0.22, true, false, true, 0.10));
-        // Secondary smaller companion stone for natural organic clustering
-        const src2 = i % 2 === 1 && bundle.rock_01 ? bundle.rock_01.scene : bundle.rock_02?.scene;
-        if (src2) {
-          const sx = rx + Math.cos(i * 2.1) * 0.72;
-          const sz = rz + Math.sin(i * 2.1) * 0.72;
-          this.heroPropsRoot.add(placeExactModel(src2, sx, getTerrainHeight(sx, sz), sz, i * 0.7, 0.62 + (i % 2) * 0.16, true, false, true, 0.08));
-        }
+        const p1 = { x: rx, y: getTerrainHeight(rx, rz), z: rz, rotY: i * 1.25, scale: 0.95 + (i % 3) * 0.22, sinkY: 0.10 };
+        if (i % 2 === 0 && bundle.rock_01) rock1Placements.push(p1);
+        else rock2Placements.push(p1);
+        const sx = rx + Math.cos(i * 2.1) * 0.72;
+        const sz = rz + Math.sin(i * 2.1) * 0.72;
+        const p2 = { x: sx, y: getTerrainHeight(sx, sz), z: sz, rotY: i * 0.7, scale: 0.62 + (i % 2) * 0.16, sinkY: 0.08 };
+        if (i % 2 === 1 && bundle.rock_01) rock1Placements.push(p2);
+        else rock2Placements.push(p2);
       });
+      if (bundle.rock_01) this.addInstancedFromTemplate(this.heroPropsRoot, bundle.rock_01.scene, rock1Placements, false, true, true);
+      if (bundle.rock_02) this.addInstancedFromTemplate(this.heroPropsRoot, bundle.rock_02.scene, rock2Placements, false, true, true);
     }
 
     // 5. Poly Haven storytelling props
@@ -814,43 +1032,35 @@ export class Environment {
 
     const allCenters = [...this.bushes.map((b) => ({ x: b.x, z: b.z, scale: 1.05 })), ...extraSpots];
 
-    // Prefer genuine 3D shrub & fern GLBs when loaded!
+    // Prefer genuine 3D shrub & fern GLBs batched via InstancedMesh!
     if (bundle.shrub_single) {
-      allCenters.forEach((c, i) => {
-        const gy = getTerrainHeight(c.x, c.z);
-        this.foliageRoot.add(
-          placeExactModel(
-            bundle.shrub_single!.scene,
-            c.x,
-            gy,
-            c.z,
-            i * 1.37,
-            c.scale * 1.15,
-            true,
-            true,
-            true,
-            0.06,
-          ),
-        );
-        if (bundle.fern_single && i % 2 === 0) {
-          const fx = c.x + Math.cos(i * 2.1) * 0.72;
-          const fz = c.z + Math.sin(i * 2.1) * 0.72;
-          this.foliageRoot.add(
-            placeExactModel(
-              bundle.fern_single.scene,
-              fx,
-              getTerrainHeight(fx, fz),
-              fz,
-              i * 0.9,
-              0.92 + (i % 3) * 0.14,
-              true,
-              false,
-              true,
-              0.04,
-            ),
-          );
-        }
-      });
+      const shrubPlacements = allCenters.map((c, i) => ({
+        x: c.x,
+        y: getTerrainHeight(c.x, c.z),
+        z: c.z,
+        rotY: i * 1.37,
+        scale: c.scale * 1.15,
+        sinkY: 0.06,
+      }));
+      this.addInstancedFromTemplate(this.foliageRoot, bundle.shrub_single.scene, shrubPlacements, true, true, true);
+      if (bundle.fern_single) {
+        const fernPlacements: { x: number; y: number; z: number; rotY: number; scale: number; sinkY: number }[] = [];
+        allCenters.forEach((c, i) => {
+          if (i % 2 === 0) {
+            const fx = c.x + Math.cos(i * 2.1) * 0.72;
+            const fz = c.z + Math.sin(i * 2.1) * 0.72;
+            fernPlacements.push({
+              x: fx,
+              y: getTerrainHeight(fx, fz),
+              z: fz,
+              rotY: i * 0.9,
+              scale: 0.92 + (i % 3) * 0.14,
+              sinkY: 0.04,
+            });
+          }
+        });
+        this.addInstancedFromTemplate(this.foliageRoot, bundle.fern_single.scene, fernPlacements, false, true, true);
+      }
       return;
     }
 
@@ -924,31 +1134,26 @@ export class Environment {
   }
 
   private buildKampungFlowers(bundle: LoadedAssetBundle): void {
-    // Use real 3D flower GLB clusters when loaded!
+    // Use real 3D flower GLB clusters batched via InstancedMesh!
     if (bundle.flower_single) {
+      const flowerPlacements: { x: number; y: number; z: number; rotY: number; scale: number; sinkY: number }[] = [];
       this.flowerPerches.forEach((p, pi) => {
         for (let k = 0; k < 2; k++) {
           const a = (k / 2) * Math.PI * 2 + pi * 0.7;
           const r = k === 0 ? 0 : 0.34;
           const fx = p.x + Math.cos(a) * r;
           const fz = p.z + Math.sin(a) * r;
-          const sc = k === 0 ? 1.15 : 0.9;
-          this.foliageRoot.add(
-            placeExactModel(
-              bundle.flower_single!.scene,
-              fx,
-              getTerrainHeight(fx, fz),
-              fz,
-              a,
-              sc,
-              true,
-              false,
-              true,
-              0.03,
-            ),
-          );
+          flowerPlacements.push({
+            x: fx,
+            y: getTerrainHeight(fx, fz),
+            z: fz,
+            rotY: a,
+            scale: k === 0 ? 1.15 : 0.9,
+            sinkY: 0.03,
+          });
         }
       });
+      this.addInstancedFromTemplate(this.foliageRoot, bundle.flower_single.scene, flowerPlacements, false, true, true);
       return;
     }
 
@@ -1044,6 +1249,10 @@ export class Environment {
     this.water.updateUniforms(elapsedTime, skyColor, sunColor, sunPos);
     this.kampungBuildings.update(elapsedTime, dayProgress, windActive);
     this.tropicalTrees.updateWind(elapsedTime, windActive);
+    this.nangkaWindUniforms.uTime.value = elapsedTime;
+    this.nangkaWindUniforms.uWind.value += ((windActive ? 1.0 : 0.18) - this.nangkaWindUniforms.uWind.value) * 0.06;
+    this.nangkaWindUniforms.uSunDir.value.copy(sunPos).normalize();
+    this.nangkaWindUniforms.uSunColor.value.copy(sunColor);
 
     const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 3.0);
     (this.sapRingMesh.material as THREE.MeshBasicMaterial).opacity = 0.26 + pulse * 0.34;

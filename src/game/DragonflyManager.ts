@@ -92,6 +92,7 @@ const SPECIES_SCALE: Record<SpeciesId, number> = {
  */
 export class DragonflyManager {
   public readonly group = new THREE.Group();
+  public readonly fxGroup = new THREE.Group();
   private dragonflies: DragonflyInstance[] = [];
   private particles: SparkleParticle[] = [];
   private env: Environment;
@@ -140,7 +141,8 @@ export class DragonflyManager {
     this.sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
     this.sparkInst.frustumCulled = false;
 
-    this.group.add(this.modelRoot, this.ringInst, this.sparkInst);
+    this.fxGroup.add(this.ringInst, this.sparkInst);
+    this.group.add(this.modelRoot, this.fxGroup);
     this.spawnInitialPopulation();
   }
 

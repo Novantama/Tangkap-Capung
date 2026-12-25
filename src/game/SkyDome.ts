@@ -11,6 +11,7 @@ import { assetUrl } from './WebGLPreflight';
 export class SkyDome {
   public readonly group = new THREE.Group();
   public readonly sunMesh: THREE.Mesh;
+  public readonly starsPoints: THREE.Points;
 
   private readonly uniforms: {
     uTime: { value: number };
@@ -27,6 +28,7 @@ export class SkyDome {
   private readonly panoUniforms: {
     uMap: { value: THREE.Texture };
     uTint: { value: THREE.Color };
+    uHorizonColor: { value: THREE.Color };
     uOpacity: { value: number };
   };
   private readonly sunDirTmp = new THREE.Vector3();
@@ -155,10 +157,10 @@ export class SkyDome {
     skyMesh.frustumCulled = false;
     this.group.add(skyMesh);
 
-    // 360° 1990s Indonesian Kampung Horizon Panorama Cylinder (Photorealistic Ultimate Pack!)
+    // 360° 1990s Indonesian Kampung Horizon Panorama Cylinder (MirroredRepeat eliminates seam!)
     const panoTex = new THREE.TextureLoader().load(assetUrl('assets/ultimate/surfaces/01_kampung_horizon_pano.jpg'));
     panoTex.colorSpace = THREE.SRGBColorSpace;
-    panoTex.wrapS = THREE.RepeatWrapping;
+    panoTex.wrapS = THREE.MirroredRepeatWrapping;
     panoTex.wrapT = THREE.ClampToEdgeWrapping;
     panoTex.repeat.set(2, 1);
     panoTex.anisotropy = 4;
@@ -166,10 +168,11 @@ export class SkyDome {
     this.panoUniforms = {
       uMap: { value: panoTex },
       uTint: { value: new THREE.Color(0xffe8cc) },
-      uOpacity: { value: 0.96 },
+      uHorizonColor: this.uniforms.uHorizonColor,
+      uOpacity: { value: 0.92 },
     };
 
-    const panoGeo = new THREE.CylinderGeometry(92, 92, 30, 64, 1, true);
+    const panoGeo = new THREE.CylinderGeometry(92, 92, 24, 64, 1, true);
     const panoMat = new THREE.ShaderMaterial({
       uniforms: this.panoUniforms,
       side: THREE.BackSide,
@@ -186,13 +189,15 @@ export class SkyDome {
       fragmentShader: /* glsl */ `
         uniform sampler2D uMap;
         uniform vec3 uTint;
+        uniform vec3 uHorizonColor;
         uniform float uOpacity;
         varying vec2 vUv;
         void main() {
           vec3 col = texture2D(uMap, vUv).rgb * uTint;
-          // Smooth seamless top fade into procedural Rayleigh/Mie sky & clouds
-          float topFade = smoothstep(0.95, 0.54, vUv.y);
-          float bottomFade = smoothstep(0.0, 0.12, vUv.y);
+          // Trim blurry stretched bottom strip & blend treeline into Rayleigh sunset haze
+          float topFade = smoothstep(0.94, 0.56, vUv.y);
+          float bottomFade = smoothstep(0.22, 0.40, vUv.y);
+          col = mix(col, uHorizonColor * 0.82, 0.34 + (1.0 - topFade) * 0.25);
           float alpha = topFade * bottomFade * uOpacity;
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(max(col, vec3(0.0)), alpha);
@@ -200,7 +205,7 @@ export class SkyDome {
       `,
     });
     const panoMesh = new THREE.Mesh(panoGeo, panoMat);
-    panoMesh.position.y = 6.2;
+    panoMesh.position.y = 4.2;
     panoMesh.renderOrder = -1;
     panoMesh.frustumCulled = false;
     this.group.add(panoMesh);
@@ -237,16 +242,32 @@ export class SkyDome {
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const sc = document.createElement('canvas');
+    sc.width = 32;
+    sc.height = 32;
+    const sctx = sc.getContext('2d')!;
+    const sg = sctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    sg.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+    sg.addColorStop(0.35, 'rgba(235,244,255,0.65)');
+    sg.addColorStop(1.0, 'rgba(235,244,255,0.0)');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 32, 32);
+    const starTex = new THREE.CanvasTexture(sc);
+    starTex.colorSpace = THREE.SRGBColorSpace;
+
     this.starsMat = new THREE.PointsMaterial({
+      map: starTex,
       color: 0xeef4ff,
-      size: 1.05,
+      size: 0.85,
       sizeAttenuation: true,
       transparent: true,
       opacity: 0,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
       fog: false,
     });
-    this.group.add(new THREE.Points(starGeo, this.starsMat));
+    this.starsPoints = new THREE.Points(starGeo, this.starsMat);
+    this.group.add(this.starsPoints);
   }
 
   public update(

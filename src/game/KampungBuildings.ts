@@ -74,6 +74,8 @@ export class KampungBuildings {
   private readonly clayRoofMat: THREE.MeshStandardMaterial;
   private readonly zincRoofMat: THREE.MeshStandardMaterial;
   private readonly bambooMat: THREE.MeshStandardMaterial;
+  private readonly weatheredPlasterTex: THREE.CanvasTexture;
+  private readonly plasterNormalTex: THREE.Texture;
   private readonly potMat = new THREE.MeshStandardMaterial({ color: 0x8f4328, roughness: 0.86 });
   private readonly terraceMats: THREE.MeshStandardMaterial[];
   private readonly plantMats: THREE.MeshStandardMaterial[];
@@ -163,6 +165,63 @@ export class KampungBuildings {
       map: loadTileTex('assets/mega/materials/bambu_tiang_segar.jpg', true, 1, 2),
       roughness: 0.78,
     });
+
+    // Procedural weathered 1990s kampung lime-plaster stucco texture (cracks, rain drips & mossy base!)
+    const pc = document.createElement('canvas');
+    pc.width = 512;
+    pc.height = 512;
+    const pctx = pc.getContext('2d')!;
+    pctx.fillStyle = '#e5dfd2';
+    pctx.fillRect(0, 0, 512, 512);
+    let pSeed = 199701;
+    const pRand = () => {
+      pSeed = (pSeed * 16807) % 2147483647;
+      return (pSeed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 2400; i++) {
+      const px = pRand() * 512;
+      const py = pRand() * 512;
+      const pr = 4 + pRand() * 16;
+      const shade = 205 + Math.round((pRand() - 0.5) * 40);
+      pctx.fillStyle = `rgba(${shade},${shade - 6},${shade - 15},0.16)`;
+      pctx.beginPath();
+      pctx.arc(px, py, pr, 0, Math.PI * 2);
+      pctx.fill();
+    }
+    // Rain-drip patina from top eaves
+    const topGrad = pctx.createLinearGradient(0, 0, 0, 120);
+    topGrad.addColorStop(0, 'rgba(68, 56, 42, 0.34)');
+    topGrad.addColorStop(1, 'rgba(68, 56, 42, 0.0)');
+    pctx.fillStyle = topGrad;
+    pctx.fillRect(0, 0, 512, 120);
+    // Damp mossy band along bottom 18%
+    const botGrad = pctx.createLinearGradient(0, 415, 0, 512);
+    botGrad.addColorStop(0, 'rgba(66, 78, 50, 0.0)');
+    botGrad.addColorStop(1, 'rgba(54, 66, 42, 0.44)');
+    pctx.fillStyle = botGrad;
+    pctx.fillRect(0, 415, 512, 97);
+    // Subtle hairline stucco cracks
+    pctx.strokeStyle = 'rgba(72, 64, 52, 0.28)';
+    pctx.lineWidth = 1.2;
+    for (let c = 0; c < 12; c++) {
+      let cx = pRand() * 512;
+      let cy = 60 + pRand() * 380;
+      pctx.beginPath();
+      pctx.moveTo(cx, cy);
+      for (let s = 0; s < 5; s++) {
+        cx += (pRand() - 0.5) * 28;
+        cy += 10 + pRand() * 20;
+        pctx.lineTo(cx, cy);
+      }
+      pctx.stroke();
+    }
+    this.weatheredPlasterTex = new THREE.CanvasTexture(pc);
+    this.weatheredPlasterTex.colorSpace = THREE.SRGBColorSpace;
+    this.weatheredPlasterTex.wrapS = THREE.RepeatWrapping;
+    this.weatheredPlasterTex.wrapT = THREE.RepeatWrapping;
+    this.weatheredPlasterTex.repeat.set(2, 1);
+    this.weatheredPlasterTex.anisotropy = 4;
+    this.plasterNormalTex = loadTileTex('assets/ultimate/pbr/11_jalan_tanah_kampung_normal.jpg', false, 2, 1);
 
     const ultimateTegelMat = new THREE.MeshStandardMaterial({
       map: loadTileTex('assets/ultimate/surfaces/12_tegel_kunci_90s.jpg', true, 4, 2),
@@ -279,6 +338,16 @@ export class KampungBuildings {
     return new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
   }
 
+  private loadTileTex(rel: string, isColor: boolean, rx: number, ry: number): THREE.Texture {
+    const t = this.texLoader.load(assetUrl(rel));
+    t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.anisotropy = 8;
+    return t;
+  }
+
   private buildResidentOrWarungHouse(spec: MegaBuildingSpec, idx: number): void {
     const [x, z] = spec.posXZ;
     const rotY = THREE.MathUtils.degToRad(spec.yawDeg);
@@ -293,11 +362,24 @@ export class KampungBuildings {
     holder.position.set(x, gy, z);
     holder.rotation.y = rotY;
 
-    const sideWallColors = [0xe4d2b2, 0xb8cfb3, 0xd8c8ac, 0xbfd0d4, 0xddd6c7];
-    const sideWallMat = new THREE.MeshStandardMaterial({
-      color: sideWallColors[idx % sideWallColors.length],
-      roughness: 0.9,
-    });
+    const sideWallColors = [0xd9c7a6, 0xaec4a8, 0xccbba0, 0xb0c2c7, 0xcfc7b6];
+    const sideWallMat = isWarung
+      ? new THREE.MeshStandardMaterial({
+          map: this.loadTileTex('assets/ultimate/surfaces/05_warung_bilik_bambu.jpg', true, 2, 1),
+          normalMap: this.loadTileTex('assets/ultimate/pbr/05_warung_bilik_bambu_normal.jpg', false, 2, 1),
+          roughnessMap: this.loadTileTex('assets/ultimate/pbr/05_warung_bilik_bambu_roughness.jpg', false, 2, 1),
+          color: 0xd8c9b0,
+          roughness: 0.88,
+          envMapIntensity: 0.42,
+        })
+      : new THREE.MeshStandardMaterial({
+          map: this.weatheredPlasterTex,
+          normalMap: this.plasterNormalTex,
+          normalScale: new THREE.Vector2(0.35, 0.35),
+          color: sideWallColors[idx % sideWallColors.length],
+          roughness: 0.92,
+          envMapIntensity: 0.36,
+        });
     const facadeMat = this.getFacadeMaterial(spec.facade, spec.id);
 
     const lampMat = new THREE.MeshStandardMaterial({
@@ -338,6 +420,25 @@ export class KampungBuildings {
     facadePanel.position.set(0, 0.32 + wallH * 0.5, d * 0.5 + 0.025);
     facadePanel.receiveShadow = true;
     holder.add(facadePanel);
+
+    // Side-wall recessed dark teak krepyak louver windows on resident houses
+    if (!isWarung) {
+      const darkWindowMat = new THREE.MeshStandardMaterial({ color: 0x261c14, roughness: 0.72 });
+      [-1, 1].forEach((side) => {
+        const sx = side * (w * 0.5 + 0.012);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.88, 0.92), this.teakPostMat);
+        frame.position.set(sx, 1.82, -0.35);
+        holder.add(frame);
+        const recess = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.72, 0.76), darkWindowMat);
+        recess.position.set(sx + side * 0.018, 1.82, -0.35);
+        holder.add(recess);
+        for (let sl = -2; sl <= 2; sl++) {
+          const slat = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.76), this.woodBeamMat);
+          slat.position.set(sx + side * 0.028, 1.82 + sl * 0.13, -0.35);
+          holder.add(slat);
+        }
+      });
+    }
 
     // Roof (clay genteng limasan / pelana, or corrugated zinc for Warung Bu Siti)
     const roofBaseY = 0.32 + wallH;
@@ -456,21 +557,64 @@ export class KampungBuildings {
       counter.castShadow = true;
       warung.add(counter);
 
-      const etalase = new THREE.Mesh(
-        new THREE.BoxGeometry(1.25, 0.52, 0.48),
-        new THREE.MeshStandardMaterial({ color: 0xe6f4f7, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.5 }),
-      );
-      etalase.position.set(-0.35, 1.16, 0);
-      warung.add(etalase);
+      // Crisp framed-glass 1990s Warung etalase with wooden shelves & colorful kerupuk jars
+      const etalaseGroup = new THREE.Group();
+      etalaseGroup.position.set(-0.35, 1.18, 0);
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xdff2f6,
+        roughness: 0.08,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.18,
+        depthWrite: false,
+      });
+      const glassBox = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.58, 0.48), glassMat);
+      etalaseGroup.add(glassBox);
 
-      const snackCols = [0xdc2626, 0xf59e0b, 0x16a34a, 0x2563eb];
+      // Wooden frame corner posts & top/mid/bottom shelf planks
+      [[-0.64, -0.22], [0.64, -0.22], [-0.64, 0.22], [0.64, 0.22]].forEach(([fx, fz]) => {
+        const fp = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.60, 0.04), this.teakPostMat);
+        fp.position.set(fx, 0, fz);
+        etalaseGroup.add(fp);
+      });
+      [-0.28, 0.0, 0.28].forEach((sy) => {
+        const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.032, 0.48), this.teakPostMat);
+        shelf.position.set(0, sy, 0);
+        etalaseGroup.add(shelf);
+      });
+
+      const snackCols = [0xdc2626, 0xf59e0b, 0x16a34a, 0x2563eb, 0xeab308, 0xec4899];
+      const lidCols = [0xb91c1c, 0x1d4ed8, 0xdc2626, 0x2563eb, 0xb91c1c, 0x1d4ed8];
       snackCols.forEach((col, si) => {
+        const rowY = si < 3 ? -0.17 : 0.11;
+        const colX = -0.38 + (si % 3) * 0.36;
         const jar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.075, 0.075, 0.22, 8),
+          new THREE.CylinderGeometry(0.078, 0.072, 0.20, 8),
           new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }),
         );
-        jar.position.set(-0.74 + si * 0.26, 1.02, 0.04);
-        warung.add(jar);
+        jar.position.set(colX, rowY, 0.02);
+        etalaseGroup.add(jar);
+        const lid = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.082, 0.082, 0.032, 8),
+          new THREE.MeshStandardMaterial({ color: lidCols[si], roughness: 0.42 }),
+        );
+        lid.position.set(colX, rowY + 0.105, 0.02);
+        etalaseGroup.add(lid);
+      });
+      warung.add(etalaseGroup);
+
+      // 3 hanging colorful "rencengan" snack sachet strips from left roof beam
+      const stripColors = [0xef4444, 0xf59e0b, 0x22c55e];
+      stripColors.forEach((sc, si) => {
+        const sx = -w * 0.28 + si * 0.24;
+        for (let pk = 0; pk < 4; pk++) {
+          const pkt = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.16, 0.03),
+            new THREE.MeshStandardMaterial({ color: sc, roughness: 0.45 }),
+          );
+          pkt.position.set(sx, roofBaseY - 0.35 - pk * 0.175, pillarZ - 0.04);
+          holder.add(pkt);
+        }
       });
 
       const bench = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.42, 0.42), this.woodBeamMat);
@@ -613,13 +757,18 @@ export class KampungBuildings {
     g.position.set(mx, my, mz);
     g.rotation.y = rotY;
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xe6f0e4, roughness: 0.88 });
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: this.weatheredPlasterTex,
+      color: 0xbcc8ba,
+      roughness: 0.92,
+      envMapIntensity: 0.34,
+    });
     const trimGreen = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.78 });
     const winMat = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xffc65c,
-      emissiveIntensity: 0.14,
-      roughness: 0.25,
+      color: 0x6b4e2a,
+      emissive: 0xd98a2b,
+      emissiveIntensity: 0.08,
+      roughness: 0.35,
     });
     this.mushollaGlowMats.push(winMat);
 
@@ -662,6 +811,32 @@ export class KampungBuildings {
     this.group.add(g);
   }
 
+  private makeBackedSignMesh(decalPath: string, width: number, height: number): THREE.Group {
+    const grp = new THREE.Group();
+    const back = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.06, height + 0.06, 0.03),
+      this.teakPostMat,
+    );
+    grp.add(back);
+
+    const tex = this.texLoader.load(assetUrl(decalPath));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      alphaTest: 0.2,
+      transparent: true,
+      roughness: 0.65,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      side: THREE.FrontSide,
+    });
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+    face.position.z = 0.022;
+    grp.add(face);
+    return grp;
+  }
+
   private buildGangSignpostsAndUmbul(): void {
     const openings = villageLayout.gangOpeningsXZ as { name: string; posXZ: number[]; decal: string }[];
     openings.forEach((op, idx) => {
@@ -672,8 +847,8 @@ export class KampungBuildings {
       post.castShadow = true;
       this.group.add(post);
 
-      const board = this.makeDecalMesh(op.decal, 1.15, 0.42);
-      board.position.set(gx, gy + 2.05, gz + 0.06);
+      const board = this.makeBackedSignMesh(op.decal, 1.15, 0.42);
+      board.position.set(gx, gy + 2.05, gz + 0.04);
       board.rotation.y = idx === 0 ? 0.08 : 1.38;
       this.group.add(board);
       this.poleColliders.push({ x: gx, z: gz, radius: 0.22 });
@@ -744,50 +919,73 @@ export class KampungBuildings {
   }
 
   private buildPondWarningSign(): void {
-    // Classic "Dilarang Buang Sampah" signpost near the muddy pond edge!
+    // Classic "Jaga Kebersihan / Dilarang Buang Sampah" signpost facing players approaching from north courtyard!
     const sx = -5.6;
     const sz = -0.7;
     const sy = this.getHeight(sx, sz);
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.042, 1.25, 6), this.teakPostMat);
-    post.position.set(sx, sy + 0.62, sz);
-    post.castShadow = true;
-    this.group.add(post);
+    const rotY = Math.PI - 0.25;
+    const holder = new THREE.Group();
+    holder.position.set(sx, sy, sz);
+    holder.rotation.y = rotY;
 
-    const sign = this.makeDecalMesh('assets/mega/decals/papan_dilarang_buang_sampah.svg', 0.72, 0.48);
-    sign.position.set(sx, sy + 1.08, sz + 0.045);
-    sign.rotation.y = 0.25;
-    this.group.add(sign);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.042, 1.25, 6), this.teakPostMat);
+    post.position.set(0, 0.62, 0);
+    post.castShadow = true;
+    holder.add(post);
+
+    const sign = this.makeBackedSignMesh('assets/mega/decals/papan_dilarang_buang_sampah.svg', 0.72, 0.48);
+    sign.position.set(0, 1.08, 0.048);
+    holder.add(sign);
+
+    this.group.add(holder);
     this.poleColliders.push({ x: sx, z: sz, radius: 0.22 });
   }
 
   private buildBackgroundCluster(): void {
     const spots: [number, number, number, number][] = [
-      [-15.5, -28.5, 0.25, 0xd8cdb8],
-      [2.5, -29.0, -0.18, 0xc3d1be],
-      [19.0, -26.0, -0.35, 0xe0d2bc],
-      [-29.5, -9.5, 1.4, 0xb7c9cf],
-      [-28.5, 5.5, 1.62, 0xdcd5c5],
-      [-20.0, -35.0, 0.1, 0xd9ceb9],
-      [5.5, -36.5, -0.25, 0xbfcfbc],
+      [-15.5, -28.5, 0.25, 0x9e927f],
+      [2.5, -29.0, -0.18, 0x8d9b89],
+      [19.0, -26.0, -0.35, 0xa39582],
+      [-29.5, -9.5, 1.4, 0x87989e],
+      [-28.5, 5.5, 1.62, 0x999284],
+      [-20.0, -35.0, 0.1, 0x9b907e],
+      [5.5, -36.5, -0.25, 0x8a9787],
     ];
 
     const wallGeo = new THREE.BoxGeometry(6.4, 2.9, 5.0);
     const roofGeo = new THREE.ConeGeometry(1, 2.0, 4);
     roofGeo.rotateY(Math.PI / 4);
 
-    for (const [x, z, rotY, wCol] of spots) {
-      const gy = this.getHeight(x, z);
-      const wall = new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({ color: wCol, roughness: 0.92 }));
-      wall.position.set(x, gy + 1.15, z);
-      wall.rotation.y = rotY;
-      this.group.add(wall);
+    const bgWallMat = new THREE.MeshStandardMaterial({
+      map: this.weatheredPlasterTex,
+      roughness: 0.94,
+      envMapIntensity: 0.28,
+    });
+    const bgWallsInst = new THREE.InstancedMesh(wallGeo, bgWallMat, spots.length);
+    const bgRoofsInst = new THREE.InstancedMesh(roofGeo, this.clayRoofMat, spots.length);
+    const dummy = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
 
-      const roof = new THREE.Mesh(roofGeo, this.clayRoofMat);
-      roof.scale.set(5.6, 1, 4.6);
-      roof.position.set(x, gy + 3.55, z);
-      roof.rotation.y = rotY;
-      this.group.add(roof);
-    }
+    spots.forEach(([x, z, rotY, wCol], i) => {
+      const gy = this.getHeight(x, z);
+      dummy.position.set(x, gy + 1.15, z);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      bgWallsInst.setMatrixAt(i, dummy.matrix);
+      tmpCol.setHex(wCol);
+      bgWallsInst.setColorAt(i, tmpCol);
+
+      dummy.position.set(x, gy + 3.55, z);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.set(6.4, 1, 5.2);
+      dummy.updateMatrix();
+      bgRoofsInst.setMatrixAt(i, dummy.matrix);
+    });
+    bgWallsInst.instanceMatrix.needsUpdate = true;
+    if (bgWallsInst.instanceColor) bgWallsInst.instanceColor.needsUpdate = true;
+    bgRoofsInst.instanceMatrix.needsUpdate = true;
+    this.group.add(bgWallsInst, bgRoofsInst);
   }
 
   public update(elapsedTime: number, dayProgress: number, windActive: boolean): void {
@@ -797,7 +995,7 @@ export class KampungBuildings {
     this.warungLight.intensity = lampOn * 3.0 + Math.sin(elapsedTime * 5.2) * 0.06 * lampOn;
     for (const m of this.porchLampMats) m.emissiveIntensity = 0.08 + lampOn * 3.6;
     for (const h of this.porchHaloMats) h.opacity = lampOn * 0.52;
-    for (const m of this.mushollaGlowMats) m.emissiveIntensity = 0.14 + lampOn * 2.55;
+    for (const m of this.mushollaGlowMats) m.emissiveIntensity = 0.08 + lampOn * 0.95;
 
     const swayAmp = windActive ? 0.22 : 0.065;
     this.swayMeshes.forEach((m, i) => {

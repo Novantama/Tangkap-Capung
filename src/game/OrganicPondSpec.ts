@@ -268,7 +268,7 @@ export function buildOrganicWoodenBridge(
     group.add(beam);
   }
 
-  // 3. Support post pairs plunging into pond bed + extending up for handrails
+  // 3. Support post pairs plunging into pond bed + extending up for handrails (1 InstancedMesh draw call!)
   const pairCount = bridgeSpec.supportPostPairs;
   const railSides: number[] = [];
   if (bridgeSpec.handrailSides.includes('left')) railSides.push(-1);
@@ -276,6 +276,11 @@ export function buildOrganicWoodenBridge(
 
   const railPtsBySide: Record<number, THREE.Vector3[]> = { '-1': [], '1': [] };
   const midRailPtsBySide: Record<number, THREE.Vector3[]> = { '-1': [], '1': [] };
+  const postGeo = new THREE.CylinderGeometry(0.055, 0.068, 1.0, 8);
+  const postInst = new THREE.InstancedMesh(postGeo, postMat, pairCount * 2);
+  postInst.castShadow = true;
+  postInst.receiveShadow = true;
+  let postIdx = 0;
 
   for (let p = 0; p < pairCount; p++) {
     const t = p / Math.max(1, pairCount - 1);
@@ -290,12 +295,11 @@ export function buildOrganicWoodenBridge(
       const bottomY = -1.25;
       const postH = topY - bottomY;
 
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, postH, 8), postMat);
-      post.position.set(px, bottomY + postH * 0.5, pz);
-      post.rotation.z = (rand() - 0.5) * 0.03;
-      post.castShadow = true;
-      post.receiveShadow = true;
-      group.add(post);
+      dummy.position.set(px, bottomY + postH * 0.5, pz);
+      dummy.rotation.set(0, 0, (rand() - 0.5) * 0.03);
+      dummy.scale.set(1, postH, 1);
+      dummy.updateMatrix();
+      postInst.setMatrixAt(postIdx++, dummy.matrix);
 
       if (railSides.includes(side)) {
         railPtsBySide[side].push(new THREE.Vector3(px, topY - 0.04, pz));
@@ -303,6 +307,8 @@ export function buildOrganicWoodenBridge(
       }
     }
   }
+  postInst.instanceMatrix.needsUpdate = true;
+  group.add(postInst);
 
   // 4. Curved wooden/bamboo handrails on left & right sides
   for (const side of railSides) {

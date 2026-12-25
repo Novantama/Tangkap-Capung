@@ -10,6 +10,7 @@ Blender 5.3 script: Builds 100% REAL-WORLD METER-SCALE (1 unit = 1m) Hero GLBs:
 """
 import math
 import os
+import sys
 import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
@@ -297,8 +298,181 @@ def build_dragonfly_glb():
 
 
 # ============================================================
-# 2. POHON_NANGKA.GLB — Authentic Indonesian Jackfruit Tree (7.6m tall, CLEAN OPEN TRUNK 0..2.55m!)
+# 2. POHON_NANGKA.GLB — Organic Sculpted Indonesian Jackfruit Tree
+#    (Unified fluted trunk + sinuous buttress roots, curved spline boughs & twigs,
+#     8 asymmetric lobed jackfruits on curved peduncles, and lush arched leaf sprays)
 # ============================================================
+def _bez3(p0, p1, p2, t):
+    u = 1.0 - t
+    return p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
+
+
+def _bez3_tan(p0, p1, p2, t):
+    v = (p1 - p0) * (2.0 * (1.0 - t)) + (p2 - p1) * (2.0 * t)
+    if v.length < 1e-6:
+        return Vector((0.0, 0.0, 1.0))
+    return v.normalized()
+
+
+def _loft_curved_tube(bm, uv_layer, col_layer, p0, p1, p2, r_start, r_end, rings=10, segs=12, v_offset=2.0, collar_flare=0.28):
+    """Lofts an organic tapering curved branch/stem with clean wrap-free cylindrical UVs and AO vertex colors."""
+    p0v, p1v, p2v = Vector(p0), Vector(p1), Vector(p2)
+    ref_up = Vector((0.0, 0.0, 1.0))
+    grid = []
+    cum_len = 0.0
+    prev_c = p0v
+    for ir in range(rings + 1):
+        t = ir / float(rings)
+        c = _bez3(p0v, p1v, p2v, t)
+        if ir > 0:
+            cum_len += (c - prev_c).length
+        prev_c = c
+        tan = _bez3_tan(p0v, p1v, p2v, t)
+        up = ref_up if abs(tan.dot(ref_up)) < 0.92 else Vector((1.0, 0.0, 0.0))
+        side = tan.cross(up).normalized()
+        binorm = side.cross(tan).normalized()
+
+        # Natural basal collar flare where branch merges into parent
+        flare = 1.0 + collar_flare * ((1.0 - t) ** 4.0)
+        base_r = (r_start * (1.0 - t) + r_end * t) * flare
+        v_coord = v_offset + cum_len * 0.65
+
+        row = []
+        for s in range(segs + 1):
+            u_norm = s / float(segs)
+            ang = u_norm * math.tau
+            gnarl = 1.0 + 0.07 * math.sin(ang * 3.0 + t * 9.0) + 0.04 * math.cos(ang * 5.0 - t * 6.0)
+            r = max(0.008, base_r * gnarl)
+            n_dir = side * math.cos(ang) + binorm * math.sin(ang)
+            v = bm.verts.new(c + n_dir * r)
+            # Subtle underside AO vs sunlit top side
+            ao = 0.72 + 0.24 * max(0.0, n_dir.z * 0.5 + 0.5)
+            row.append((v, u_norm * 1.25, v_coord, ao))
+        grid.append(row)
+
+    for ir in range(rings):
+        for s in range(segs):
+            v00, u00, w00, a00 = grid[ir][s]
+            v10, u10, w10, a10 = grid[ir][s + 1]
+            v11, u11, w11, a11 = grid[ir + 1][s + 1]
+            v01, u01, w01, a01 = grid[ir + 1][s]
+            f = bm.faces.new((v00, v10, v11, v01))
+            f.smooth = True
+            for loop, uv, ao in zip(f.loops, ((u00, w00), (u10, w10), (u11, w11), (u01, w01)), (a00, a10, a11, a01)):
+                loop[uv_layer].uv = uv
+                loop[col_layer] = (ao, ao * 0.98, ao * 0.92, 1.0)
+
+
+def _make_artocarpus_branchlet_tex(size=512):
+    """Synthesizes a crisp 512x512 Indonesian Jackfruit leaf-spray RGBA texture with bled RGB."""
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
+    rgb = np.zeros((size, size, 3), dtype=np.float32)
+    alpha = np.zeros((size, size), dtype=np.float32)
+    rng_t = np.random.default_rng(199704)
+
+    # Dark woody forked twig skeleton radiating from bottom center
+    twigs = [
+        ((0.50, 0.02), (0.50, 0.86), 0.011),
+        ((0.50, 0.24), (0.20, 0.56), 0.007),
+        ((0.50, 0.28), (0.80, 0.58), 0.007),
+        ((0.50, 0.52), (0.24, 0.82), 0.006),
+        ((0.50, 0.50), (0.76, 0.80), 0.006),
+    ]
+    twig_col = np.array([0.22, 0.16, 0.10], dtype=np.float32)
+    for (ax, ay), (bx, by), rad in twigs:
+        abx, aby = bx - ax, by - ay
+        len_sq = abx * abx + aby * aby + 1e-8
+        t = np.clip(((xx - ax) * abx + (yy - ay) * aby) / len_sq, 0.0, 1.0)
+        dx = xx - (ax + abx * t)
+        dy = yy - (ay + aby * t)
+        dist = np.sqrt(dx * dx + dy * dy)
+        r_t = rad * (1.0 - 0.45 * t)
+        m = np.clip((r_t - dist) / 0.004 + 0.5, 0.0, 1.0)
+        rgb = rgb * (1.0 - m[:, :, None]) + twig_col[None, None, :] * m[:, :, None]
+        alpha = np.maximum(alpha, m)
+
+    # 26 glossy obovate-elliptical Artocarpus heterophyllus leaves in natural rosettes
+    leaf_defs = []
+    # Lower/back darker emerald layer
+    for i in range(13):
+        cx = float(rng_t.uniform(0.16, 0.84))
+        cy = float(rng_t.uniform(0.16, 0.78))
+        ang = math.atan2(cy - 0.08, cx - 0.5) + float(rng_t.uniform(-0.55, 0.55))
+        leaf_defs.append((cx, cy, ang, float(rng_t.uniform(0.14, 0.21)), float(rng_t.uniform(0.068, 0.098)), 0.72 + float(rng_t.uniform(0.0, 0.2))))
+    # Upper/sunlit vibrant green layer
+    for i in range(13):
+        cx = float(rng_t.uniform(0.18, 0.82))
+        cy = float(rng_t.uniform(0.24, 0.84))
+        ang = math.atan2(cy - 0.12, cx - 0.5) + float(rng_t.uniform(-0.6, 0.6))
+        leaf_defs.append((cx, cy, ang, float(rng_t.uniform(0.13, 0.195)), float(rng_t.uniform(0.062, 0.090)), 0.94 + float(rng_t.uniform(0.0, 0.26))))
+
+    for cx, cy, ang, lx, ly, shade in leaf_defs:
+        dx, dy = xx - cx, yy - cy
+        ca, sa = math.cos(ang), math.sin(ang)
+        u = dx * ca + dy * sa
+        v = -dx * sa + dy * ca
+        # Obovate shape: slightly broader toward tip (+u) with gentle pointed apex
+        un = u / lx
+        width_mod = np.clip(1.0 + 0.22 * un - 0.35 * (un ** 4), 0.25, 1.25)
+        dist = un * un + (v / (ly * width_mod)) ** 2
+        inside = dist <= 1.0
+        edge = np.clip((1.0 - dist) * 14.0, 0.0, 1.0)
+        if not np.any(edge > 0.01):
+            continue
+
+        # Base rich tropical green gradient (darker base -> warmer sunlit apex)
+        t_tip = np.clip((un + 1.0) * 0.5, 0.0, 1.0)
+        base_r = (0.09 + 0.09 * t_tip) * shade
+        base_g = (0.24 + 0.15 * t_tip) * shade
+        base_b = (0.05 + 0.04 * t_tip) * shade
+
+        # Central midrib + 6 pairs of curved pinnate lateral veins
+        midrib = np.exp(-((v / (ly * 0.085)) ** 2)) * np.clip(1.0 - np.abs(un) * 0.85, 0.0, 1.0)
+        vein_phase = np.abs(np.sin((un * 6.2 - np.abs(v / ly) * 2.1) * math.pi))
+        lat_veins = np.clip(1.0 - vein_phase / 0.16, 0.0, 1.0) * np.clip(1.0 - dist, 0.0, 1.0) * 0.35
+        vein = np.clip(midrib * 0.72 + lat_veins, 0.0, 1.0)
+
+        # Wax highlight along upper blade
+        gloss = np.exp(-(((v - ly * 0.22) / (ly * 0.42)) ** 2)) * (0.08 + 0.06 * t_tip)
+        leaf_r = np.clip(base_r + vein * 0.20 + gloss * 0.55, 0.0, 1.0)
+        leaf_g = np.clip(base_g + vein * 0.25 + gloss * 0.70, 0.0, 1.0)
+        leaf_b = np.clip(base_b + vein * 0.06 + gloss * 0.28, 0.0, 1.0)
+
+        leaf_col = np.stack([leaf_r, leaf_g, leaf_b], axis=2)
+        blend = (edge > 0.08).astype(np.float32) * edge
+        # Slightly darken underlying leaf around overlap for crisp depth separation
+        rgb = rgb * (1.0 - blend[:, :, None] * 0.92) + leaf_col * (blend[:, :, None] * 0.92)
+        alpha = np.maximum(alpha, edge)
+
+    # Bleed foreground green RGB outward into transparent pixels (zero black/white fringe!)
+    valid = alpha > 0.65
+    out_rgb = rgb.copy()
+    for _ in range(5):
+        unknown = ~valid
+        if not np.any(unknown):
+            break
+        acc = np.zeros_like(out_rgb)
+        cnt = np.zeros((size, size), dtype=np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                sy0, sy1 = max(0, -dy), size - max(0, dy)
+                sx0, sx1 = max(0, -dx), size - max(0, dx)
+                ty0, ty1 = max(0, dy), size - max(0, -dy)
+                tx0, tx1 = max(0, dx), size - max(0, -dx)
+                m = valid[sy0:sy1, sx0:sx1].astype(np.float32)
+                acc[ty0:ty1, tx0:tx1, :] += out_rgb[sy0:sy1, sx0:sx1, :] * m[:, :, None]
+                cnt[ty0:ty1, tx0:tx1] += m
+        fill = unknown & (cnt > 0)
+        if not np.any(fill):
+            break
+        out_rgb[fill] = acc[fill] / cnt[fill, None]
+        valid[fill] = True
+
+    return make_img_from_array("JackfruitFoliageCards", np.concatenate([np.clip(out_rgb, 0.0, 1.0), np.clip(alpha, 0.0, 1.0)[:, :, None]], axis=2), "sRGB")
+
+
 def build_pohon_nangka_glb():
     reset_scene()
 
@@ -317,11 +491,7 @@ def build_pohon_nangka_glb():
         bnt.links.new(btex.outputs["Color"], bbsdf.inputs["Base Color"])
     else:
         set_bsdf(bbsdf, ["Base Color"], (0.28, 0.20, 0.13, 1.0))
-    set_bsdf(bbsdf, ["Roughness"], 0.90)
-
-    # Tropical glossy green jackfruit leaves (two rich shades)
-    leaf_dark = make_mat("JackfruitLeafDark", (0.11, 0.26, 0.08), roughness=0.46, coat=0.25)
-    leaf_lit = make_mat("JackfruitLeafLit", (0.21, 0.39, 0.11), roughness=0.42, coat=0.30)
+    set_bsdf(bbsdf, ["Roughness"], 0.88)
 
     # Spiky Jackfruit rind texture (prefer photorealistic Nano Banana seamless skin!)
     nb_jf_path = os.path.join(ASSETS_DIR, "jackfruit-skin-nb.png")
@@ -336,11 +506,11 @@ def build_pohon_nangka_glb():
         td = jnt.nodes.new("ShaderNodeTexImage"); td.image = jimg
         jnt.links.new(td.outputs["Color"], jbsdf.inputs["Base Color"])
         bump = jnt.nodes.new("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = 0.55
-        bump.inputs["Distance"].default_value = 0.025
+        bump.inputs["Strength"].default_value = 0.62
+        bump.inputs["Distance"].default_value = 0.024
         jnt.links.new(td.outputs["Color"], bump.inputs["Height"])
         jnt.links.new(bump.outputs["Normal"], jbsdf.inputs["Normal"])
-        set_bsdf(jbsdf, ["Roughness"], 0.64)
+        set_bsdf(jbsdf, ["Roughness"], 0.62)
     else:
         jf_diff, jf_norm = make_jackfruit_rind_textures(512)
         td = jnt.nodes.new("ShaderNodeTexImage"); td.image = jf_diff
@@ -349,87 +519,229 @@ def build_pohon_nangka_glb():
         jnt.links.new(td.outputs["Color"], jbsdf.inputs["Base Color"])
         jnt.links.new(tn.outputs["Color"], nm.inputs["Color"])
         jnt.links.new(nm.outputs["Normal"], jbsdf.inputs["Normal"])
-        set_bsdf(jbsdf, ["Roughness"], 0.68)
+        set_bsdf(jbsdf, ["Roughness"], 0.66)
 
     sap_mat = make_mat("AmberSapWound", (0.98, 0.72, 0.18), roughness=0.06, coat=1.0, emission=(1.0, 0.68, 0.14), emission_strength=2.1)
     cut_wood_mat = make_mat("FreshCutBark", (0.62, 0.42, 0.21), roughness=0.82)
 
+    # 8 cauliflorous jackfruits (defined early so subtle trunk burls can align with stems)
+    fruit_specs = [
+        # (anchor_xyz, center_xyz, rad, len_scale, ripeness)
+        ((0.38, -0.06, 1.82), (0.62, -0.12, 1.38), 0.225, 1.52, 0.90),  # Large ripe nangka tua
+        ((-0.37, -0.16, 2.08), (-0.60, -0.25, 1.62), 0.235, 1.56, 1.00), # Large ripe nangka tua
+        ((0.14, -0.38, 2.38), (0.24, -0.62, 1.96), 0.185, 1.46, 0.55),   # Plump mid-trunk nangka
+        ((-0.22, 0.35, 2.22), (-0.38, 0.58, 1.82), 0.180, 1.45, 0.45),   # Mid-trunk nangka
+        ((0.34, 0.27, 1.56), (0.55, 0.43, 1.22), 0.165, 1.38, 0.35),     # Lower-east nangka
+        ((0.76, 0.28, 3.18), (0.88, 0.34, 2.74), 0.175, 1.48, 0.65),     # Upper-limb nangka
+        ((-0.72, 0.40, 3.15), (-0.80, 0.45, 2.86), 0.115, 1.34, 0.15),   # Young gori/pentil west limb
+        ((-0.08, -0.40, 1.66), (-0.14, -0.56, 1.42), 0.120, 1.32, 0.20), # Young gori/pentil mid-trunk
+    ]
+
+    # A. Unified Sculpted Fluted Trunk + 6 Sinuous Buttress Roots (akar banir menyatu)
     bm = bmesh.new()
-    # Trunk segments from ground Z=0 to Z=3.3m (cleanly open so player/fruits/sap read 100% clearly!)
-    trunk_pts = [
-        ((0, 0, -0.05), 0.54),
-        ((0.02, 0.01, 0.75), 0.44),
-        ((-0.03, 0.04, 1.65), 0.40),
-        ((0.02, -0.02, 2.55), 0.36),
-        ((0.05, 0.0, 3.35), 0.29),
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    col_layer = bm.loops.layers.color.new("Col")
+
+    rad_segs = 36
+    h_segs = 30
+    z_min, z_max = -0.16, 3.42
+    buttresses = [
+        (0.18, 0.66, 1.45, 0.22),
+        (1.12, 0.52, 1.70, -0.18),
+        (2.05, 0.72, 1.35, 0.26),
+        (3.18, 0.48, 1.80, -0.15),
+        (4.22, 0.64, 1.48, 0.20),
+        (5.28, 0.56, 1.62, -0.22),
     ]
-    for i in range(len(trunk_pts) - 1):
-        add_cyl(bm, trunk_pts[i][0], trunk_pts[i + 1][0], trunk_pts[i][1], trunk_pts[i + 1][1], 14, 0)
-
-    # 5 Buttress roots flaring cleanly into soil
-    for i in range(5):
-        a = (i / 5.0) * math.tau + 0.3
-        add_cyl(bm, (math.cos(a) * 0.28, math.sin(a) * 0.28, 0.68), (math.cos(a) * 1.15, math.sin(a) * 1.15, -0.05), 0.20, 0.09, 8, 0)
-
-    # 6 Spreading main branches starting at Z = 2.65..3.25m (no foliage below 2.7m!)
-    branch_defs = [
-        ((0.02, 0.0, 2.75), (2.25, 0.85, 4.45), 0.20, 0.08),
-        ((0.0, 0.02, 2.85), (-2.15, 1.25, 4.55), 0.19, 0.08),
-        ((0.0, -0.02, 2.95), (1.35, -2.25, 4.75), 0.18, 0.075),
-        ((0.02, 0.01, 3.05), (-1.45, -2.05, 4.85), 0.18, 0.075),
-        ((0.03, 0.02, 3.25), (0.35, 1.95, 5.65), 0.16, 0.07),
-        ((0.02, 0.0, 3.30), (-0.25, -0.25, 6.15), 0.17, 0.065),
+    burl_targets = [
+        (math.atan2(a[1], a[0]), a[2])
+        for a, _, _, _, _ in fruit_specs
+        if a[2] < 2.9
     ]
-    canopy_centers = []
-    for p0, p1, r0, r1 in branch_defs:
-        add_cyl(bm, p0, p1, r0, r1, 10, 0)
-        canopy_centers.append(Vector(p1))
-        # Secondary fork twigs
-        mid = Vector(p0).lerp(Vector(p1), 0.65)
-        for sign in (-1, 1):
-            fork = mid + Vector((sign * 0.95, (0.65 if sign > 0 else -0.75), 1.15))
-            add_cyl(bm, mid, fork, r0 * 0.55, 0.045, 7, 0)
-            canopy_centers.append(fork)
 
-    add_box_uv(bm, scale=0.6)
+    trunk_grid = []
+    for iz in range(h_segs + 1):
+        tz = iz / float(h_segs)
+        z = z_min + tz * (z_max - z_min)
+        cx = 0.11 * math.sin(z * 0.82) + 0.03 * math.cos(z * 1.9)
+        cy = -0.07 * math.sin(z * 0.68) + 0.025 * math.sin(z * 2.1)
+        base_r = 0.44 - 0.042 * max(0.0, z) + 0.08 * math.exp(-max(0.0, z + 0.16) * 2.2)
+
+        row = []
+        for s in range(rad_segs + 1):
+            u_norm = s / float(rad_segs)
+            ang = u_norm * math.tau
+            flute_raw = 0.0
+            for a0, amp, decay, twist in buttresses:
+                w = max(0.0, math.cos(ang - (a0 + twist * z)))
+                flute_raw += amp * math.exp(-max(0.0, z + 0.14) * decay) * (w ** 3.8)
+            gnarl = 0.018 * math.sin(ang * 8.0 + z * 3.4) + 0.010 * math.cos(ang * 15.0 - z * 5.8)
+            burl = 0.0
+            for bang, bz in burl_targets:
+                dang = math.atan2(math.sin(ang - bang), math.cos(ang - bang))
+                burl += 0.042 * math.exp(-(((z - bz) ** 2) / 0.03 + (dang ** 2) / 0.18))
+
+            r = base_r + flute_raw + gnarl + burl
+            vx = cx + math.cos(ang) * r
+            vy = cy + math.sin(ang) * r
+            v = bm.verts.new((vx, vy, z))
+
+            # Crevice & mossy ground AO baked into vertex colors
+            flute_ao = 0.56 + 0.44 * min(1.0, flute_raw / 0.30) if z < 1.35 else 0.88 + 0.12 * min(1.0, math.sin(ang * 8.0 + z * 3.4) * 0.5 + 0.5)
+            ground_ao = 0.52 + 0.48 * min(1.0, max(0.0, (z + 0.16) / 0.58))
+            ao = max(0.42, min(1.0, flute_ao * ground_ao))
+            moss = max(0.0, 1.0 - max(0.0, z + 0.05) / 0.46)
+            cr = ao * (1.0 - 0.22 * moss)
+            cg = ao * (1.0 + 0.04 * moss)
+            cb = ao * (1.0 - 0.28 * moss)
+            row.append((v, u_norm * 2.0, (z + 0.16) * 0.58, (min(1.0, cr), min(1.0, cg), min(1.0, cb), 1.0)))
+        trunk_grid.append(row)
+
+    for iz in range(h_segs):
+        for s in range(rad_segs):
+            v00, u00, w00, c00 = trunk_grid[iz][s]
+            v10, u10, w10, c10 = trunk_grid[iz][s + 1]
+            v11, u11, w11, c11 = trunk_grid[iz + 1][s + 1]
+            v01, u01, w01, c01 = trunk_grid[iz + 1][s]
+            f = bm.faces.new((v00, v10, v11, v01))
+            f.smooth = True
+            for loop, uv, col in zip(f.loops, ((u00, w00), (u10, w10), (u11, w11), (u01, w01)), (c00, c10, c11, c01)):
+                loop[uv_layer].uv = uv
+                loop[col_layer] = col
+
+    # B. Multi-Order Curved Spline Limbs (7 primary + 16 secondary + 24 fine outer twigs)
+    primary_specs = [
+        ((0.06, -0.02, 2.72), (1.15, 0.35, 3.85), (2.72, 0.92, 4.72), 0.205, 0.082),
+        ((0.02, 0.04, 2.86), (-1.12, 0.62, 3.98), (-2.68, 1.48, 4.88), 0.195, 0.078),
+        ((0.03, -0.06, 2.94), (0.85, -1.25, 4.02), (1.72, -2.55, 5.05), 0.188, 0.076),
+        ((-0.02, -0.04, 3.04), (-0.78, -1.18, 4.18), (-1.85, -2.38, 5.22), 0.185, 0.074),
+        ((0.05, 0.05, 3.20), (0.32, 1.15, 4.65), (0.68, 2.48, 5.75), 0.172, 0.068),
+        ((0.02, 0.02, 3.32), (-0.38, 0.42, 4.85), (-0.88, 0.95, 6.28), 0.168, 0.066),
+        ((0.04, -0.01, 3.36), (0.45, -0.25, 5.05), (0.52, -0.58, 6.38), 0.162, 0.062),
+    ]
+    canopy_anchors = []
+    rng_br = np.random.default_rng(199722)
+    for pi, (p0, p1, p2, r0, r1) in enumerate(primary_specs):
+        _loft_curved_tube(bm, uv_layer, col_layer, p0, p1, p2, r0, r1, rings=10, segs=12, v_offset=2.1)
+        p0v, p1v, p2v = Vector(p0), Vector(p1), Vector(p2)
+        canopy_anchors.append(p2v.copy())
+
+        # 2-3 secondary curved branches per primary limb (16 total)
+        sec_ts = [0.46, 0.72, 0.58] if pi < 2 else [0.48, 0.76]
+        for si, st in enumerate(sec_ts):
+            origin = _bez3(p0v, p1v, p2v, st)
+            tan = _bez3_tan(p0v, p1v, p2v, st)
+            side_sign = -1.0 if (si % 2 == 0) else 1.0
+            perp = Vector((-tan.y * side_sign, tan.x * side_sign, 0.0))
+            if perp.length < 1e-4:
+                perp = Vector((side_sign, 0.0, 0.0))
+            perp.normalize()
+            sec_len = float(rng_br.uniform(1.15, 1.75))
+            mid = origin + (tan * 0.45 + perp * 0.65 + Vector((0.0, 0.0, 0.55))).normalized() * (sec_len * 0.55)
+            end = origin + (tan * 0.50 + perp * 0.85 + Vector((0.0, 0.0, float(rng_br.uniform(0.35, 0.92))))).normalized() * sec_len
+            _loft_curved_tube(bm, uv_layer, col_layer, origin, mid, end, r0 * 0.54, 0.038, rings=7, segs=8, v_offset=3.4, collar_flare=0.22)
+            canopy_anchors.append(end.copy())
+            canopy_anchors.append(_bez3(origin, mid, end, 0.62))
+
+    # 24 fine tapering outer twigs (r = 0.046 -> 0.014m)
+    twig_bases = canopy_anchors[:24]
+    for ti, tb in enumerate(twig_bases):
+        ang = float(rng_br.uniform(0.0, math.tau))
+        radial = Vector((tb.x, tb.y, 0.0))
+        if radial.length > 0.2:
+            radial.normalize()
+        else:
+            radial = Vector((math.cos(ang), math.sin(ang), 0.0))
+        tw_dir = (radial * 0.72 + Vector((math.cos(ang) * 0.45, math.sin(ang) * 0.45, float(rng_br.uniform(0.32, 0.85))))).normalized()
+        tw_len = float(rng_br.uniform(0.65, 1.15))
+        t_mid = tb + tw_dir * (tw_len * 0.52) + Vector((0.0, 0.0, 0.14))
+        t_end = tb + tw_dir * tw_len
+        _loft_curved_tube(bm, uv_layer, col_layer, tb, t_mid, t_end, 0.044, 0.014, rings=5, segs=6, v_offset=4.8, collar_flare=0.14)
+        canopy_anchors.append(t_end.copy())
+
     link_mesh("NangkaTrunk", bm, [bark_mat])
 
-    # Real Nano Banana Jackfruit foliage leaf cards (alpha-keyed from solid black #000000!)
-    nb_canopy_path = os.path.join(ASSETS_DIR, "nangka-canopy-nb.png")
-    if os.path.exists(nb_canopy_path):
-        src_img = bpy.data.images.load(nb_canopy_path)
-        cw, ch = src_img.size
-        px = np.array(src_img.pixels[:], dtype=np.float32).reshape((ch, cw, 4))
-        rgb = px[:, :, :3]
-        max_c = np.max(rgb, axis=2)
-        alpha = np.clip((max_c - 0.06) / 0.14, 0.0, 1.0)
-        rgba = np.concatenate([np.clip(rgb, 0.0, 1.0), alpha[:, :, None]], axis=2)
-        foliage_img = make_img_from_array("JackfruitFoliageCards", rgba, "sRGB")
-        bpy.data.images.remove(src_img)
-    else:
-        def make_jackfruit_foliage_tex(size=512):
-            yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
-            alpha = np.zeros((size, size), dtype=np.float32)
-            rgb = np.zeros((size, size, 3), dtype=np.float32)
-            rng_t = np.random.default_rng(707)
-            for _ in range(38):
-                cx = float(rng_t.uniform(0.18, 0.82))
-                cy = float(rng_t.uniform(0.18, 0.82))
-                ang = float(rng_t.uniform(0, math.tau))
-                lx = float(rng_t.uniform(0.13, 0.21))
-                ly = float(rng_t.uniform(0.06, 0.095))
-                dx, dy = xx - cx, yy - cy
-                u = dx * math.cos(ang) + dy * math.sin(ang)
-                v = -dx * math.sin(ang) + dy * math.cos(ang)
-                dist = (u / lx) ** 2 + (v / ly) ** 2
-                mask = (dist <= 1.0).astype(np.float32)
-                shade = float(rng_t.uniform(0.62, 1.18))
-                vein = np.exp(-((v / 0.012) ** 2)) * 0.14
-                base = (np.array([0.13, 0.29, 0.08], dtype=np.float32) * shade)[None, None, :] + vein[:, :, None]
-                alpha = np.maximum(alpha, mask)
-                rgb = np.where(mask[:, :, None] > 0.5, base, rgb)
-            return make_img_from_array("JackfruitFoliageCards", np.concatenate([np.clip(rgb, 0, 1), alpha[:, :, None]], axis=2), "sRGB")
-        foliage_img = make_jackfruit_foliage_tex(512)
+    # C. 8 Lifelike Asymmetric Lobed Indonesian Jackfruits + Curved Woody Peduncles
+    fbm = bmesh.new()
+    f_uv = fbm.loops.layers.uv.new("UVMap")
+    f_col = fbm.loops.layers.color.new("Col")
+
+    sbm = bmesh.new()
+    s_uv = sbm.loops.layers.uv.new("UVMap")
+    s_col = sbm.loops.layers.color.new("Col")
+
+    for idx, (anchor, center, rad, len_scale, ripeness) in enumerate(fruit_specs):
+        av = Vector(anchor)
+        cv = Vector(center)
+        out_vec = Vector((cv.x, cv.y, 0.0))
+        out_dir = out_vec.normalized() if out_vec.length > 1e-4 else Vector((1.0, 0.0, 0.0))
+        top_pt = Vector((cv.x, cv.y, cv.z + rad * len_scale * 0.82))
+        mid_stem = av.lerp(top_pt, 0.52) + Vector((out_dir.x * 0.06, out_dir.y * 0.06, 0.08))
+        _loft_curved_tube(sbm, s_uv, s_col, av, mid_stem, top_pt, 0.030, 0.020, rings=6, segs=8, v_offset=0.5, collar_flare=0.35)
+        # Flared woody collar cap nested in fruit top dimple
+        _loft_curved_tube(
+            sbm, s_uv, s_col,
+            top_pt + Vector((0.0, 0.0, 0.035)),
+            top_pt + Vector((0.0, 0.0, 0.008)),
+            top_pt - Vector((0.0, 0.0, 0.025)),
+            0.024, 0.056, rings=3, segs=10, v_offset=1.0, collar_flare=0.0,
+        )
+
+        u_segs, v_segs = 36, 26
+        f_grid = []
+        # Ripeness palette: young gori olive-green -> mature nangka tua golden-ochre
+        base_r = 0.78 * (1.0 - ripeness) + 1.00 * ripeness
+        base_g = 0.88 * (1.0 - ripeness) + 0.90 * ripeness
+        base_b = 0.48 * (1.0 - ripeness) + 0.56 * ripeness
+
+        for iv in range(v_segs + 1):
+            tv = iv / float(v_segs)
+            phi = tv * math.pi  # 0=top stem dimple, pi=bottom apex
+            nz = math.cos(phi)
+            sin_p = math.sin(phi)
+            bend = 0.036 * (1.0 - nz * nz)
+            dimple = -0.048 * max(0.0, (nz - 0.82) / 0.18) ** 2.0 if nz > 0.82 else 0.0
+            pear = 1.0 + 0.14 * math.sin((nz - 0.35) * 2.2) - 0.12 * max(0.0, nz)
+
+            row = []
+            for iu in range(u_segs + 1):
+                tu = iu / float(u_segs)
+                ang = tu * math.tau
+                lobe = 1.0 + 0.085 * math.sin(ang * 3.0 + idx * 1.7) + 0.055 * math.cos(ang * 2.0 - nz * 2.6 + idx)
+                tubercle = 0.009 * max(0.0, math.sin(nz * 34.0 + ang * 14.0) * math.cos(nz * 28.0 - ang * 11.0))
+                rr = max(0.006, rad * sin_p * pear * lobe * 0.92 + tubercle)
+                px = cv.x + out_dir.x * bend + math.cos(ang) * rr
+                py = cv.y + out_dir.y * bend + math.sin(ang) * rr
+                pz = cv.z + nz * rad * len_scale + dimple
+                v = fbm.verts.new((px, py, pz))
+
+                # Vertex color AO: dark olive-brown in stem hollow & lobe creases
+                crease = max(0.0, min(1.0, (lobe - 0.88) / 0.24))
+                hollow = 1.0 - max(0.0, (nz - 0.80) / 0.20) * 0.55
+                ao_mix = (0.52 + 0.48 * crease) * hollow
+                cr = 0.42 * (1.0 - ao_mix) + base_r * ao_mix
+                cg = 0.40 * (1.0 - ao_mix) + base_g * ao_mix
+                cb = 0.24 * (1.0 - ao_mix) + base_b * ao_mix
+                row.append((v, tu * 2.4, tv * 2.2, (min(1.0, cr), min(1.0, cg), min(1.0, cb), 1.0)))
+            f_grid.append(row)
+
+        for iv in range(v_segs):
+            for iu in range(u_segs):
+                v00, u00, w00, c00 = f_grid[iv][iu]
+                v10, u10, w10, c10 = f_grid[iv][iu + 1]
+                v11, u11, w11, c11 = f_grid[iv + 1][iu + 1]
+                v01, u01, w01, c01 = f_grid[iv + 1][iu]
+                f = fbm.faces.new((v00, v01, v11, v10))
+                f.smooth = True
+                for loop, uv, col in zip(f.loops, ((u00, w00), (u01, w01), (u11, w11), (u10, w10)), (c00, c01, c11, c10)):
+                    loop[f_uv].uv = uv
+                    loop[f_col] = col
+
+    link_mesh("BuahNangka", fbm, [jf_mat])
+    link_mesh("NangkaStems", sbm, [bark_mat])
+
+    # D. Lush Volumetric Multi-Layered 3D Leaf Bough Clusters (165 curved 3x2 shells!)
+    foliage_img = _make_artocarpus_branchlet_tex(512)
     foliage_mat = bpy.data.materials.new("JackfruitFoliageCards")
     foliage_mat.use_nodes = True
     fnt = foliage_mat.node_tree
@@ -438,82 +750,104 @@ def build_pohon_nangka_glb():
     ftex.image = foliage_img
     fnt.links.new(ftex.outputs["Color"], fbsdf.inputs["Base Color"])
     fnt.links.new(ftex.outputs["Alpha"], fbsdf.inputs["Alpha"])
-    set_bsdf(fbsdf, ["Roughness"], 0.62)
+    set_bsdf(fbsdf, ["Roughness"], 0.48)
     if hasattr(foliage_mat, "blend_method"):
         foliage_mat.blend_method = "CLIP"
     if hasattr(foliage_mat, "alpha_threshold"):
-        foliage_mat.alpha_threshold = 0.45
+        foliage_mat.alpha_threshold = 0.40
 
     lbm = bmesh.new()
-    uv_layer = lbm.loops.layers.uv.new("UVMap")
-    rng = np.random.default_rng(1997)
-    for cc in canopy_centers:
-        for _ in range(18):
-            off = Vector((float(rng.uniform(-1.15, 1.15)), float(rng.uniform(-1.15, 1.15)), float(rng.uniform(-0.35, 0.95))))
+    l_uv = lbm.loops.layers.uv.new("UVMap")
+    l_col = lbm.loops.layers.color.new("Col")
+    crown_center = Vector((0.0, 0.0, 4.6))
+    rng_lf = np.random.default_rng(199755)
+    target_shells = 165
+    per_anchor = max(2, target_shells // max(1, len(canopy_anchors)))
+    shell_count = 0
+
+    for cc in canopy_anchors:
+        for _ in range(per_anchor):
+            if shell_count >= target_shells:
+                break
+            off = Vector((
+                float(rng_lf.uniform(-0.78, 0.78)),
+                float(rng_lf.uniform(-0.78, 0.78)),
+                float(rng_lf.uniform(-0.28, 0.62)),
+            ))
             pos = cc + off
-            sz = float(rng.uniform(0.95, 1.55))
-            rot = Euler((float(rng.uniform(-0.9, 0.9)), float(rng.uniform(-0.9, 0.9)), float(rng.uniform(0, math.tau)))).to_matrix()
-            p0 = pos + rot @ Vector((-sz * 0.5, 0, -sz * 0.5))
-            p1 = pos + rot @ Vector((sz * 0.5, 0, -sz * 0.5))
-            p2 = pos + rot @ Vector((sz * 0.5, 0, sz * 0.5))
-            p3 = pos + rot @ Vector((-sz * 0.5, 0, sz * 0.5))
-            # Curved card bulge for natural light catch
-            f = lbm.faces.new((lbm.verts.new(p0), lbm.verts.new(p1), lbm.verts.new(p2), lbm.verts.new(p3)))
-            f.smooth = True
-            for loop, uv in zip(f.loops, [(0, 0), (1, 0), (1, 1), (0, 1)]):
-                loop[uv_layer].uv = uv
-    link_mesh("NangkaCanopy", lbm, [foliage_mat])
+            if pos.z < 2.75:
+                pos.z = 2.75 + float(rng_lf.uniform(0.05, 0.45))
+            w = float(rng_lf.uniform(1.05, 1.58))
+            h = float(rng_lf.uniform(1.05, 1.58))
+            out_dir = (pos - crown_center)
+            out_dist = out_dir.length
+            base_yaw = math.atan2(out_dir.y, out_dir.x) if out_dist > 0.2 else float(rng_lf.uniform(0.0, math.tau))
+            rot = Euler((
+                float(rng_lf.uniform(-0.62, 0.35)),
+                float(rng_lf.uniform(-0.48, 0.48)),
+                base_yaw + float(rng_lf.uniform(-0.85, 0.85)),
+            )).to_matrix()
 
-    # 6 Hanging Buah Nangka with realistic pear/barrel profile & woody stems anchored to trunk/branches!
-    fbm = bmesh.new()
-    sbm = bmesh.new()
-    fruit_specs = [
-        ((0.40, -0.05, 1.85), (0.60, -0.11, 1.48), 0.18, 1.48),
-        ((-0.38, -0.15, 2.08), (-0.58, -0.23, 1.66), 0.20, 1.52),
-        ((0.12, -0.39, 2.40), (0.22, -0.60, 1.98), 0.17, 1.44),
-        ((-0.24, 0.34, 2.24), (-0.38, 0.56, 1.84), 0.17, 1.46),
-        ((0.68, 0.25, 3.22), (0.78, 0.31, 2.74), 0.18, 1.50),
-        ((0.36, 0.28, 1.58), (0.56, 0.44, 1.24), 0.16, 1.40),
-    ]
-    for idx, (anchor, center, rad, sy) in enumerate(fruit_specs):
-        add_cyl(sbm, anchor, (center[0], center[1], center[2] + rad * sy * 0.84), 0.026, 0.018, 7, 0)
-        ret = bmesh.ops.create_uvsphere(
-            fbm, u_segments=32, v_segments=24, radius=rad,
-            matrix=Matrix.Translation(center),
-        )
-        for v in ret["verts"]:
-            rel_x = v.co.x - center[0]
-            rel_y = v.co.y - center[1]
-            rel_z = v.co.z - center[2]
-            nz = max(-1.0, min(1.0, rel_z / max(0.01, rad)))
-            # Organic pear/barrel jackfruit silhouette (slightly heavier lower half + mild asymmetry)
-            pear = 1.0 + 0.14 * math.sin((nz - 0.35) * 2.2) - 0.12 * max(0.0, nz)
-            ang = math.atan2(rel_y, rel_x)
-            asym = 1.0 + 0.055 * math.sin(ang * 2.0 + idx * 1.3)
-            # Subtle 3D bumpy rind displacement matching the macro texture
-            bump = 0.0085 * math.sin(nz * 26.0 + ang * 11.0) * math.cos(nz * 19.0 - ang * 7.0)
-            r_mult = pear * asym
-            v.co.x = center[0] + rel_x * r_mult * 0.90 + math.cos(ang) * bump
-            v.co.y = center[1] + rel_y * r_mult * 0.90 + math.sin(ang) * bump
-            v.co.z = center[2] + rel_z * sy
-            for f in v.link_faces:
-                f.smooth = True
-    add_box_uv(fbm, scale=2.2)
-    link_mesh("BuahNangka", fbm, [jf_mat])
-    link_mesh("NangkaStems", sbm, [bark_mat])
+            # 3x2 curved arched shell (droops lengthwise & cups crosswise!)
+            s_grid = []
+            for iy in range(3):
+                tv = iy / 2.0
+                ly = (tv - 0.5) * h
+                arch_z = -0.22 * h * (tv * tv) + 0.14 * h * tv
+                row = []
+                for ix in range(4):
+                    tu = ix / 3.0
+                    lx = (tu - 0.5) * w
+                    cup_z = -0.14 * w * ((tu - 0.5) * 2.0) ** 2
+                    local_pt = Vector((lx, ly, arch_z + cup_z))
+                    world_pt = pos + rot @ local_pt
+                    v = lbm.verts.new(world_pt)
+                    # Canopy AO: darker inner core (0.48) -> sunlit outer crown (1.04)
+                    ao_t = max(0.0, min(1.0, (out_dist - 0.8) / 2.4))
+                    z_t = max(0.0, min(1.0, (world_pt.z - 3.0) / 3.6))
+                    ao = 0.48 + 0.38 * ao_t + 0.18 * z_t
+                    cr = min(1.04, ao * (0.94 + 0.10 * z_t))
+                    cg = min(1.04, ao * (0.98 + 0.06 * z_t))
+                    cb = min(1.04, ao * 0.88)
+                    row.append((v, tu, tv, (cr, cg, cb, 1.0)))
+                s_grid.append(row)
 
-    # V-cut Sap Wound facing +X/-Y (towards spawn path in Three.js +X/+Z!)
+            for iy in range(2):
+                for ix in range(3):
+                    v00, u00, w00, c00 = s_grid[iy][ix]
+                    v10, u10, w10, c10 = s_grid[iy][ix + 1]
+                    v11, u11, w11, c11 = s_grid[iy + 1][ix + 1]
+                    v01, u01, w01, c01 = s_grid[iy + 1][ix]
+                    f = lbm.faces.new((v00, v10, v11, v01))
+                    f.smooth = True
+                    for loop, uv, col in zip(f.loops, ((u00, w00), (u10, w10), (u11, w11), (u01, w01)), (c00, c10, c11, c01)):
+                        loop[l_uv].uv = uv
+                        loop[l_col] = col
+            shell_count += 1
+
+    canopy_obj = link_mesh("NangkaCanopy", lbm, [foliage_mat])
+    # Set smooth outward crown normals so sunlight wraps naturally over the entire canopy!
+    canopy_mesh = canopy_obj.data
+    custom_normals = []
+    for v in canopy_mesh.vertices:
+        n = (v.co - crown_center)
+        custom_normals.append(n.normalized() if n.length > 1e-4 else Vector((0.0, 0.0, 1.0)))
+    try:
+        canopy_mesh.normals_split_custom_set_from_vertices(custom_normals)
+    except Exception:
+        pass
+
+    # E. V-cut Sap Wound facing +X/-Y (towards spawn path in Three.js +X/+Z!)
     wbm = bmesh.new()
-    add_box(wbm, 0.39, -0.22, 1.08, 0.08, 0.22, 0.16, 0, Euler((0.0, 0.25, -0.5)))
-    add_box(wbm, 0.42, -0.24, 1.05, 0.04, 0.16, 0.12, 1, Euler((0.0, 0.0, -0.5)))
-    # Dripping amber-white jackfruit latex tear streaks
-    add_cyl(wbm, (0.44, -0.24, 1.06), (0.45, -0.25, 0.84), 0.028, 0.012, 8, 1)
-    add_cyl(wbm, (0.43, -0.28, 1.04), (0.44, -0.30, 0.90), 0.018, 0.008, 7, 1)
+    add_box(wbm, 0.42, -0.22, 1.08, 0.08, 0.22, 0.16, 0, Euler((0.0, 0.25, -0.5)))
+    add_box(wbm, 0.45, -0.24, 1.05, 0.04, 0.16, 0.12, 1, Euler((0.0, 0.0, -0.5)))
+    add_cyl(wbm, (0.47, -0.24, 1.06), (0.48, -0.25, 0.84), 0.028, 0.012, 8, 1)
+    add_cyl(wbm, (0.46, -0.28, 1.04), (0.47, -0.30, 0.90), 0.018, 0.008, 7, 1)
     link_mesh("SapWound", wbm, [cut_wood_mat, sap_mat])
 
     out_path = os.path.join(OUT_DIR, "pohon_nangka.glb")
     bpy.ops.export_scene.gltf(filepath=out_path, export_format="GLB", export_yup=True, export_texcoords=True, export_normals=True, export_materials="EXPORT")
-    print(f"[hero] Exported {out_path} ({os.path.getsize(out_path)/1024:.1f} KB)")
+    print(f"[hero] Exported {out_path} ({os.path.getsize(out_path)/1024:.1f} KB, shells={shell_count}, anchors={len(canopy_anchors)})")
 
 
 # ============================================================
@@ -787,6 +1121,9 @@ def build_kampung_90s_kit_glb():
 
 
 def main():
+    if "--only-nangka" in sys.argv:
+        build_pohon_nangka_glb()
+        return
     build_dragonfly_glb()
     build_pohon_nangka_glb()
     build_kampung_90s_kit_glb()
