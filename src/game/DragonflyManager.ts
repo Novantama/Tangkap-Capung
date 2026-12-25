@@ -11,6 +11,14 @@ import { assetUrl } from './WebGLPreflight';
 
 type BugState = 'perched' | 'alert' | 'cruising' | 'fleeing' | 'respawn';
 
+export interface AimTargetResult {
+  status: 'none' | 'too_far' | 'locked';
+  species: SpeciesDefinition | null;
+  distance: number;
+  instanceIndex: number;
+  position: THREE.Vector3 | null;
+}
+
 interface DragonflyInstance {
   species: SpeciesDefinition;
   position: THREE.Vector3;
@@ -107,6 +115,7 @@ export class DragonflyManager {
   private readonly dummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
   private readonly tmpDir = new THREE.Vector3();
+  private readonly projVec = new THREE.Vector3();
   private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
   private unguSpawned = false;
@@ -514,13 +523,136 @@ export class DragonflyManager {
     }
   }
 
-  public tryCatchAt(tipPos: THREE.Vector3, catchRadius: number): SpeciesDefinition | null {
+  public evaluateReticleTarget(
+    camera: THREE.PerspectiveCamera,
+    playerPos: THREE.Vector3,
+    maxReachMeters: number,
+    reticleScreenXNorm = 0.5,
+    reticleScreenYNorm = 0.5,
+    reticlePxRadius = 52,
+    preferredIndex = -1,
+  ): AimTargetResult {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const retX = reticleScreenXNorm * w;
+    const retY = reticleScreenYNorm * h;
+    const chestY = playerPos.y + 0.95;
+
+    let bestIdx = -1;
+    let bestPxDist = Infinity;
+    let bestWorldDist = Infinity;
+
+    camera.updateMatrixWorld();
+
+    for (let i = 0; i < this.dragonflies.length; i++) {
+      const d = this.dragonflies[i];
+      if (d.state === 'respawn') continue;
+
+      this.projVec.copy(d.position).project(camera);
+      if (this.projVec.z < -1 || this.projVec.z > 1) continue;
+
+      const sx = (this.projVec.x * 0.5 + 0.5) * w;
+      const sy = (-this.projVec.y * 0.5 + 0.5) * h;
+      const pxDist = Math.hypot(sx - retX, sy - retY);
+      const isPreferred = i === preferredIndex;
+      const allowedRadius = isPreferred ? reticlePxRadius * 1.65 : reticlePxRadius;
+      if (pxDist > allowedRadius) continue;
+
+      const worldDist = Math.hypot(
+        d.position.x - playerPos.x,
+        d.position.y - chestY,
+        d.position.z - playerPos.z,
+      );
+
+      // Retain active lock while tracking inside reach (+0.45m grace for brief fluttering)
+      if (isPreferred && worldDist <= maxReachMeters + 0.45) {
+        return {
+          status: 'locked',
+          species: d.species,
+          distance: worldDist,
+          instanceIndex: i,
+          position: d.position,
+        };
+      }
+
+      if (pxDist < bestPxDist - 0.5 || (Math.abs(pxDist - bestPxDist) <= 0.5 && worldDist < bestWorldDist)) {
+        bestPxDist = pxDist;
+        bestWorldDist = worldDist;
+        bestIdx = i;
+      }
+    }
+
+    if (bestIdx < 0) {
+      return { status: 'none', species: null, distance: Infinity, instanceIndex: -1, position: null };
+    }
+
+    const bestBug = this.dragonflies[bestIdx];
+    if (bestWorldDist <= maxReachMeters) {
+      return {
+        status: 'locked',
+        species: bestBug.species,
+        distance: bestWorldDist,
+        instanceIndex: bestIdx,
+        position: bestBug.position,
+      };
+    }
+    if (bestWorldDist <= maxReachMeters + 4.5) {
+      return {
+        status: 'too_far',
+        species: bestBug.species,
+        distance: bestWorldDist,
+        instanceIndex: -1,
+        position: null,
+      };
+    }
+    return { status: 'none', species: null, distance: bestWorldDist, instanceIndex: -1, position: null };
+  }
+
+  public catchTargetByIndex(
+    instanceIndex: number,
+    playerPos: THREE.Vector3,
+    maxAllowedDist: number,
+  ): SpeciesDefinition | null {
+    const d = this.dragonflies[instanceIndex];
+    if (!d || d.state === 'respawn') return null;
+
+    const chestY = playerPos.y + 0.95;
+    const dist = Math.hypot(
+      d.position.x - playerPos.x,
+      d.position.y - chestY,
+      d.position.z - playerPos.z,
+    );
+    if (dist > maxAllowedDist + 0.65) return null;
+
+    this.spawnBurst(d.position, d.species.bodyColor, d.species.id === 'pelangi');
+    d.state = 'respawn';
+    d.timer = d.species.id === 'pelangi' ? 16 : 5 + Math.random() * 3.5;
+    return d.species;
+  }
+
+  public tryCatchAt(
+    tipPos: THREE.Vector3,
+    catchRadius: number,
+    facingForward?: THREE.Vector3,
+    playerPos?: THREE.Vector3,
+  ): SpeciesDefinition | null {
     if (catchRadius <= 0) return null;
     let closest: DragonflyInstance | null = null;
     let closestDist = catchRadius;
 
     for (const d of this.dragonflies) {
       if (d.state === 'respawn') continue;
+
+      if (facingForward && playerPos) {
+        const dx = d.position.x - playerPos.x;
+        const dz = d.position.z - playerPos.z;
+        const hLen = Math.hypot(dx, dz);
+        if (hLen > 0.05) {
+          const dot = (dx * facingForward.x + dz * facingForward.z) / hLen;
+          if (dot < 0.45) continue;
+        }
+      }
+
       const dist = Math.hypot(
         d.position.x - tipPos.x,
         (d.position.y - tipPos.y) * 0.65,

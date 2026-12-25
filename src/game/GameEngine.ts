@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AudioManager } from './AudioManager';
 import { CameraPhotoController } from './CameraPhotoController';
+import type { AimTargetResult } from './DragonflyManager';
 import { InputManager } from './InputManager';
 import { Player } from './Player';
 import { PostProcessingPipeline, QUALITY_PROFILES } from './PostProcessingPipeline';
@@ -79,6 +80,14 @@ export class GameEngine {
   private lastSceneTris = 0;
   private statsAccum = 1.0;
   private hudEmitAccum = 0;
+  private aimLockBreakTimer = 0;
+  private lastAimResult: AimTargetResult = {
+    status: 'none',
+    species: null,
+    distance: Infinity,
+    instanceIndex: -1,
+    position: null,
+  };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -379,8 +388,17 @@ export class GameEngine {
     this.session.resetRound();
     this.cameraCtrl.reset();
     this.player.position.set(-1.2, this.world.env.getWalkableHeight(-1.2, -4.6), -4.6);
+    this.player.resetFacing(Math.PI);
     this.player.sapCharges = MAX_SAP_CHARGES;
     this.player.setFocusMode(false);
+    this.aimLockBreakTimer = 0;
+    this.lastAimResult = {
+      status: 'none',
+      species: null,
+      distance: Infinity,
+      instanceIndex: -1,
+      position: null,
+    };
     this.world.resetRound();
     this.audio.resetDayAudio();
   }
@@ -461,6 +479,32 @@ export class GameEngine {
     this.cameraCtrl.applyLookDelta(inputState.cameraYawDelta, inputState.cameraPitchDelta);
 
     const nearTree = this.world.env.isNearTree(this.player.position.x, this.player.position.z);
+    if (this.aimLockBreakTimer > 0) {
+      this.aimLockBreakTimer = Math.max(0, this.aimLockBreakTimer - dt);
+    }
+    const steerMag = Math.hypot(inputState.cameraYawDelta, inputState.cameraPitchDelta);
+    if (this.session.focusActive && steerMag > 0.018) {
+      this.aimLockBreakTimer = 0.25;
+    }
+
+    const maxReach = 3.25 + (this.player.sapCharges >= 4 ? 0.25 : 0);
+    const reticleRadiusPx = window.innerWidth <= 640 ? 38 : 46;
+    const preferredIndex =
+      this.session.focusActive &&
+      this.aimLockBreakTimer <= 0 &&
+      this.lastAimResult.status === 'locked'
+        ? this.lastAimResult.instanceIndex
+        : -1;
+    this.lastAimResult = this.world.dragonflies.evaluateReticleTarget(
+      this.camera,
+      this.player.position,
+      maxReach,
+      0.5,
+      0.5,
+      reticleRadiusPx,
+      preferredIndex,
+    );
+
     this.session.handleFocusAndSwingInput(
       dt,
       inputState,
@@ -468,38 +512,60 @@ export class GameEngine {
       nearTree,
       this.audio,
       this.callbacks.onToast,
+      this.lastAimResult.instanceIndex,
+      this.lastAimResult.status === 'locked',
     );
     this.player.setFocusMode(this.session.focusActive);
     this.audio.setFocusMuffle(this.session.focusActive);
+
+    const aimedTargetPos =
+      this.session.focusActive &&
+      this.aimLockBreakTimer <= 0 &&
+      this.lastAimResult.status === 'locked'
+        ? this.lastAimResult.position
+        : null;
 
     const nearestInfo = this.world.dragonflies.getClosestDragonflyInfo(
       this.player.position,
       this.cameraCtrl.cameraYaw,
     );
-    const lookTarget = nearestInfo.distance < 8.5 ? nearestInfo.position : null;
     const prevX = this.player.position.x;
     const prevZ = this.player.position.z;
 
-    this.player.update(dt, inputState, this.cameraCtrl.cameraYaw, lookTarget, () => {
+    this.player.update(dt, inputState, this.cameraCtrl.cameraYaw, aimedTargetPos, () => {
       const tip = this.player.getStickTipWorldPosition();
-      const sapFreshBonus = this.player.sapCharges >= 4 ? 0.12 : 0;
-      const radiusBonus = (this.session.pendingPerfectCatch ? 0.65 : 0.0) + sapFreshBonus;
-      const caught = this.world.dragonflies.tryCatchAt(tip, this.player.getCatchRadius() + radiusBonus);
-      if (caught) {
-        this.session.handleCatchHit(caught, this.session.pendingPerfectCatch, this.getCatchDeps());
-      } else if (this.session.pendingPerfectCatch) {
-        const fallbackCaught = this.world.dragonflies.tryCatchAt(
-          this.player.position.clone().add(new THREE.Vector3(0, 0.9, 0)),
-          2.5,
-        );
-        if (fallbackCaught) {
-          this.session.handleCatchHit(fallbackCaught, true, this.getCatchDeps());
+      if (this.session.pendingFocusStrike) {
+        const caught =
+          this.session.lockedTargetIndexAtRelease >= 0
+            ? this.world.dragonflies.catchTargetByIndex(
+                this.session.lockedTargetIndexAtRelease,
+                this.player.position,
+                maxReach,
+              )
+            : null;
+        if (caught) {
+          this.session.handleCatchHit(caught, this.session.pendingPerfectCatch, this.getCatchDeps());
         } else {
-          this.world.dragonflies.startleNearby(tip, 3.4, () => this.audio.playStartle());
+          this.world.dragonflies.startleNearby(tip, 2.8, () => this.audio.playStartle());
+          this.callbacks.onToast('Meleset! Arahkan titik bidik tengah tepat ke capung.', 'warn');
         }
       } else {
-        this.world.dragonflies.startleNearby(tip, 3.0, () => this.audio.playStartle());
+        const faceYaw = this.player.getFacingAngle();
+        const facingFwd = new THREE.Vector3(Math.sin(faceYaw), 0, Math.cos(faceYaw));
+        const caught = this.world.dragonflies.tryCatchAt(
+          tip,
+          this.player.getCatchRadius(),
+          facingFwd,
+          this.player.position,
+        );
+        if (caught) {
+          this.session.handleCatchHit(caught, false, this.getCatchDeps());
+        } else {
+          this.world.dragonflies.startleNearby(tip, 2.6, () => this.audio.playStartle());
+        }
       }
+      this.session.pendingFocusStrike = false;
+      this.session.lockedTargetIndexAtRelease = -1;
       this.session.pendingPerfectCatch = false;
     });
 
@@ -526,6 +592,9 @@ export class GameEngine {
       this.post,
       this.session.focusActive,
       nearTree,
+      aimedTargetPos,
+      inputState.moveX,
+      inputState.moveZ,
     );
 
     if (dayProgress >= 1 && !this.session.dayEnded) {
@@ -574,9 +643,7 @@ export class GameEngine {
         ? '🍯 Getah habis! Oles di Pohon Nangka'
         : 'Getah habis! [E] Oles Getah di Pohon Nangka';
     } else if (this.session.focusActive) {
-      promptText = this.session.focusInSweetSpot
-        ? '✨ LEPAS SEKARANG! (Tangkapan Sempurna 2x!)'
-        : 'Tahan napas... tunggu cincin emas!';
+      promptText = null;
     }
 
     return {
@@ -602,6 +669,8 @@ export class GameEngine {
       focusActive: this.session.focusActive,
       focusProgress: this.session.getFocusProgress(),
       focusInSweetSpot: this.session.focusInSweetSpot,
+      aimTargetStatus: this.lastAimResult.status,
+      aimTargetName: this.lastAimResult.species?.name ?? null,
       windActive: this.world.windActive,
       portraitCam: this.cameraCtrl.portraitCam,
       quality: this.quality,

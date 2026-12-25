@@ -214,6 +214,8 @@ export interface HudSnapshot {
   focusActive: boolean;
   focusProgress: number; // 0..1 (0.68..0.94 = sweet spot!)
   focusInSweetSpot: boolean;
+  aimTargetStatus: 'none' | 'too_far' | 'locked';
+  aimTargetName: string | null;
   windActive: boolean;
   portraitCam: boolean;
   quality: GraphicsQuality;

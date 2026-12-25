@@ -45,10 +45,15 @@ export class InputManager {
   private prevGamepadBook = false;
   private prevGamepadPause = false;
 
-  // Mouse drag for camera orbit
+  // Mouse drag for camera orbit & left-click hold aiming
   private isDraggingCamera = false;
+  private isAimDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  // Touch catch-button hold-and-slide aiming
+  private catchPointerId: number | null = null;
+  private lastCatchX = 0;
+  private lastCatchY = 0;
   private canvas: HTMLCanvasElement;
   private joyKnob: HTMLElement | null;
   private joyBase: HTMLElement | null = null;
@@ -129,6 +134,8 @@ export class InputManager {
       this.keys.clear();
       this.catchHeld = false;
       this.isDraggingCamera = false;
+      this.isAimDragging = false;
+      this.catchPointerId = null;
     });
   }
 
@@ -137,6 +144,9 @@ export class InputManager {
       if (e.button === 0) {
         if (!this.catchHeld) this.catchQueued = true;
         this.catchHeld = true;
+        this.isAimDragging = true;
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
       } else if (e.button === 2) {
         this.isDraggingCamera = true;
         this.lastPointerX = e.clientX;
@@ -145,20 +155,30 @@ export class InputManager {
     });
 
     window.addEventListener('mousemove', (e) => {
-      if (!this.isDraggingCamera) return;
-      const dx = e.clientX - this.lastPointerX;
-      const dy = e.clientY - this.lastPointerY;
-      this.lastPointerX = e.clientX;
-      this.lastPointerY = e.clientY;
-      this.cameraYawDelta -= dx * 0.005 * this.sensitivity;
-      const ySign = this.invertY ? -1 : 1;
-      this.cameraPitchDelta += dy * 0.003 * this.sensitivity * ySign;
+      if (this.isDraggingCamera) {
+        const dx = e.clientX - this.lastPointerX;
+        const dy = e.clientY - this.lastPointerY;
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+        this.cameraYawDelta -= dx * 0.005 * this.sensitivity;
+        const ySign = this.invertY ? -1 : 1;
+        this.cameraPitchDelta += dy * 0.003 * this.sensitivity * ySign;
+      } else if (this.isAimDragging && this.catchHeld) {
+        const dx = e.clientX - this.lastPointerX;
+        const dy = e.clientY - this.lastPointerY;
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+        this.cameraYawDelta -= dx * 0.004 * this.sensitivity;
+        const ySign = this.invertY ? -1 : 1;
+        this.cameraPitchDelta += dy * 0.0028 * this.sensitivity * ySign;
+      }
     });
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) {
         if (this.catchHeld) this.catchReleased = true;
         this.catchHeld = false;
+        this.isAimDragging = false;
       } else if (e.button === 2) {
         this.isDraggingCamera = false;
       }
@@ -251,17 +271,37 @@ export class InputManager {
       lookZone.addEventListener('pointercancel', endLook);
     }
 
-    // Holdable catch button (press-and-hold = Tahan Napas, release = Tempel!)
+    // Holdable catch button (press-and-hold = Tahan Napas + slide to aim, release = Tempel!)
     btnCatch?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (!this.catchHeld) this.catchQueued = true;
       this.catchHeld = true;
+      this.catchPointerId = e.pointerId;
+      this.lastCatchX = e.clientX;
+      this.lastCatchY = e.clientY;
       btnCatch.classList.add('is-held');
+      try {
+        btnCatch.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer events
+      }
+    });
+    btnCatch?.addEventListener('pointermove', (e) => {
+      if (!this.catchHeld || e.pointerId !== this.catchPointerId) return;
+      const dx = e.clientX - this.lastCatchX;
+      const dy = e.clientY - this.lastCatchY;
+      this.lastCatchX = e.clientX;
+      this.lastCatchY = e.clientY;
+      this.cameraYawDelta -= dx * inputTuning.touch.lookSensitivity * 1.3 * 0.85 * this.sensitivity;
+      const ySign = this.invertY ? -1 : 1;
+      this.cameraPitchDelta += dy * inputTuning.touch.lookSensitivity * 0.75 * 0.85 * this.sensitivity * ySign;
     });
     const endCatch = (e: PointerEvent) => {
+      if (this.catchPointerId !== null && e.pointerId !== this.catchPointerId) return;
       e.preventDefault();
       if (this.catchHeld) this.catchReleased = true;
       this.catchHeld = false;
+      this.catchPointerId = null;
       btnCatch?.classList.remove('is-held');
     };
     btnCatch?.addEventListener('pointerup', endCatch);

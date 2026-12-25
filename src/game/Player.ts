@@ -48,6 +48,7 @@ export class Player {
 
   constructor() {
     this.position.set(0, 0, 5.5);
+    this.bodyPivot.rotation.y = this.facingAngle;
     this.group.add(this.bodyPivot);
 
     this.rig = buildRealisticChildRig();
@@ -306,6 +307,11 @@ export class Player {
     return this.bodyPivot.rotation.y;
   }
 
+  public resetFacing(angle = Math.PI): void {
+    this.facingAngle = angle;
+    this.bodyPivot.rotation.y = angle;
+  }
+
   public isDipping(): boolean {
     return this.dipTimer > 0;
   }
@@ -345,7 +351,7 @@ export class Player {
   public getCatchRadius(): number {
     if (this.sapCharges <= 0) return 0;
     const freshness = this.sapCharges / MAX_SAP_CHARGES;
-    return 0.72 + freshness * 0.42;
+    return 0.58 + freshness * 0.34;
   }
 
   public getNoiseFactor(): number {
@@ -382,7 +388,7 @@ export class Player {
     dt: number,
     input: InputState,
     cameraYaw: number,
-    lookTarget: THREE.Vector3 | null,
+    aimedTargetPos: THREE.Vector3 | null,
     onSwingHitWindow: () => void,
   ): void {
     if (this.bushSnagCooldown > 0) this.bushSnagCooldown -= dt;
@@ -416,9 +422,21 @@ export class Player {
 
       this.position.x += nx * this.speed * dt;
       this.position.z += nz * this.speed * dt;
-      this.facingAngle = Math.atan2(nx, nz);
-    } else if (this.focusActive && lookTarget) {
-      this.facingAngle = Math.atan2(lookTarget.x - this.position.x, lookTarget.z - this.position.z);
+      if (!this.focusActive) {
+        this.facingAngle = Math.atan2(nx, nz);
+      }
+    }
+    if (this.focusActive) {
+      if (aimedTargetPos) {
+        // Soft auto-aim ONLY toward the specific dragonfly locked under the center reticle
+        this.facingAngle = Math.atan2(
+          aimedTargetPos.x - this.position.x,
+          aimedTargetPos.z - this.position.z,
+        );
+      } else {
+        // No dragonfly aimed at -> follow camera forward manually
+        this.facingAngle = Math.atan2(-Math.sin(cameraYaw), -Math.cos(cameraYaw));
+      }
     }
 
     const angleDiff = Math.atan2(

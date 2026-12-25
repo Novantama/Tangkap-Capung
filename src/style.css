@@ -1382,7 +1382,7 @@ body.is-touch .toast-container {
 /* === 1990s Kampung Nostalgia & Hold-to-Stalk Focus Aim Ring === */
 .focus-ring-wrap {
   position: fixed;
-  top: 44%;
+  top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
   display: flex;
@@ -1398,25 +1398,82 @@ body.is-touch .toast-container {
   width: 112px;
   height: 112px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.36);
   box-shadow: 0 0 18px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.focus-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.65);
+  transform: translate(-50%, -50%);
+  transition: background-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+}
+.focus-crosshair::before,
+.focus-crosshair::after {
+  content: '';
+  position: absolute;
+  background: rgba(255, 255, 255, 0.55);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.focus-crosshair::before {
+  width: 20px;
+  height: 1.5px;
+}
+.focus-crosshair::after {
+  width: 1.5px;
+  height: 20px;
 }
 .focus-ring-sweet {
   position: absolute;
   inset: 24px;
   border-radius: 50%;
-  border: 3px dashed rgba(251, 191, 36, 0.85);
+  border: 3px dashed rgba(251, 191, 36, 0.45);
+  transition: border-color 0.14s ease;
 }
 .focus-ring-inner {
   position: absolute;
   inset: 14px;
   border-radius: 50%;
-  border: 3px solid #2dd4bf;
-  transition: transform 0.05s linear, border-color 0.12s ease;
+  border: 2.5px solid rgba(255, 255, 255, 0.48);
+  transition: transform 0.05s linear, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.focus-ring-wrap.too-far .focus-ring-outer {
+  border-color: rgba(251, 191, 36, 0.65);
+}
+.focus-ring-wrap.too-far .focus-crosshair {
+  background: #fde047;
+}
+.focus-ring-wrap.locked .focus-ring-outer {
+  border-color: rgba(45, 212, 191, 0.9);
+  box-shadow: 0 0 20px rgba(20, 184, 166, 0.5);
+}
+.focus-ring-wrap.locked .focus-ring-sweet {
+  border-color: rgba(251, 191, 36, 0.85);
+}
+.focus-ring-wrap.locked .focus-ring-inner {
+  border-color: #2dd4bf;
+  box-shadow: 0 0 14px rgba(45, 212, 191, 0.55);
+}
+.focus-ring-wrap.locked .focus-crosshair {
+  background: #2dd4bf;
+  transform: translate(-50%, -50%) scale(1.25);
+  box-shadow: 0 0 10px rgba(45, 212, 191, 0.95);
 }
 .focus-ring-wrap.sweet .focus-ring-inner {
   border-color: #fbbf24;
   box-shadow: 0 0 22px rgba(251, 191, 36, 0.9);
+}
+.focus-ring-wrap.sweet .focus-crosshair {
+  background: #fbbf24;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 1);
 }
 .focus-ring-label {
   background: rgba(16, 12, 8, 0.78);
@@ -1426,6 +1483,14 @@ body.is-touch .toast-container {
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+.focus-ring-wrap.locked .focus-ring-label {
+  background: rgba(13, 148, 136, 0.92);
+  color: #fff;
+}
+.focus-ring-wrap.too-far .focus-ring-label {
+  background: rgba(146, 64, 14, 0.9);
+  color: #fef3c7;
 }
 .focus-ring-wrap.sweet .focus-ring-label {
   background: #d97706;

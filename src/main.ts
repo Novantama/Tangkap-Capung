@@ -250,12 +250,21 @@ function renderHud(snap: HudSnapshot): void {
     elFocusWrap.classList.remove('hidden');
     const scale = Math.max(0.28, 1.35 - snap.focusProgress * 1.0);
     elFocusInner.style.transform = `scale(${scale.toFixed(3)})`;
+    elFocusWrap.classList.toggle('locked', snap.aimTargetStatus === 'locked');
+    elFocusWrap.classList.toggle('too-far', snap.aimTargetStatus === 'too_far');
     elFocusWrap.classList.toggle('sweet', snap.focusInSweetSpot);
-    elFocusLabel.textContent = snap.focusInSweetSpot
-      ? '✨ LEPAS! (2x Skor & Getah Utuh)'
-      : 'Tahan napas... tunggu cincin emas!';
+    if (snap.aimTargetStatus === 'locked' && snap.focusInSweetSpot) {
+      elFocusLabel.textContent = '✨ LEPAS! (Sempurna 2x & Getah Utuh)';
+    } else if (snap.aimTargetStatus === 'locked') {
+      elFocusLabel.textContent = `🎯 Terkunci: ${snap.aimTargetName ?? 'Capung'} — tunggu emas!`;
+    } else if (snap.aimTargetStatus === 'too_far') {
+      elFocusLabel.textContent = `${snap.aimTargetName ?? 'Capung'} terlalu jauh — dekati pelan!`;
+    } else {
+      elFocusLabel.textContent = 'Arahkan titik tengah ke capung!';
+    }
   } else {
     elFocusWrap.classList.add('hidden');
+    elFocusWrap.classList.remove('locked', 'too-far', 'sweet');
   }
 
   if (snap.promptText && !photoModeActive) {

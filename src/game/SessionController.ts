@@ -51,6 +51,8 @@ export class SessionController {
   public focusCycleTime = 0;
   public focusInSweetSpot = false;
   public pendingPerfectCatch = false;
+  public pendingFocusStrike = false;
+  public lockedTargetIndexAtRelease = -1;
 
   public speciesCaught: Record<SpeciesId, number> = {
     merah: 0, biru: 0, hijau: 0, kuning: 0, ungu: 0, pelangi: 0,
@@ -70,6 +72,8 @@ export class SessionController {
     this.focusCycleTime = 0;
     this.holdDuration = 0;
     this.pendingPerfectCatch = false;
+    this.pendingFocusStrike = false;
+    this.lockedTargetIndexAtRelease = -1;
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
@@ -141,6 +145,8 @@ export class SessionController {
     nearTree: boolean,
     audio: AudioManager,
     onToast: (text: string, variant?: 'normal' | 'rainbow' | 'warn') => void,
+    currentAimTargetIndex = -1,
+    currentAimLocked = false,
   ): void {
     if (inputState.dipPressed && nearTree) {
       if (player.triggerDip(TREE_POS.x, TREE_POS.z)) {
@@ -159,18 +165,22 @@ export class SessionController {
         this.focusCycleTime += dt;
         const fm = SPECIES_BALANCE.focusMechanic;
         const p = Math.min(1, (this.focusCycleTime % (fm.holdDurationSec + 0.1)) / fm.holdDurationSec);
-        this.focusInSweetSpot = p >= fm.sweetSpotMin && p <= fm.sweetSpotMax;
+        this.focusInSweetSpot = currentAimLocked && p >= fm.sweetSpotMin && p <= fm.sweetSpotMax;
       }
     }
 
     if (inputState.catchReleased) {
       if (this.focusActive) {
-        this.pendingPerfectCatch = this.focusInSweetSpot;
+        this.pendingFocusStrike = true;
+        this.lockedTargetIndexAtRelease = currentAimLocked ? currentAimTargetIndex : -1;
+        this.pendingPerfectCatch = this.focusInSweetSpot && currentAimLocked;
         this.focusActive = false;
         this.focusInSweetSpot = false;
         this.holdDuration = 0;
         if (player.triggerSwing()) audio.playSwing();
       } else {
+        this.pendingFocusStrike = false;
+        this.lockedTargetIndexAtRelease = -1;
         this.pendingPerfectCatch = false;
         this.holdDuration = 0;
         if (player.sapCharges <= 0 && !nearTree) {
@@ -185,6 +195,8 @@ export class SessionController {
         }
       }
     } else if (inputState.catchPressed && !inputState.catchHeld) {
+      this.pendingFocusStrike = false;
+      this.lockedTargetIndexAtRelease = -1;
       this.pendingPerfectCatch = false;
       if (player.sapCharges <= 0 && !nearTree) {
         onToast('Getah habis! Oles lagi di Pohon Nangka [E]', 'warn');
