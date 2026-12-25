@@ -23,6 +23,12 @@ export class WaterSystem {
   private readonly clipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.01);
   private readonly texMatrix = new THREE.Matrix4();
   private readonly waterY = ORGANIC_POND_WATER_Y;
+  private readonly pondWorldBox = new THREE.Box3(
+    new THREE.Vector3(-11.5, ORGANIC_POND_WATER_Y - 0.6, -2.2),
+    new THREE.Vector3(11.5, ORGANIC_POND_WATER_Y + 0.6, 14.2),
+  );
+  private readonly reflFrustum = new THREE.Frustum();
+  private readonly projScreenMat = new THREE.Matrix4();
 
   private readonly ripples: THREE.Vector4[] = [
     new THREE.Vector4(0, 0, -10, 0),
@@ -146,11 +152,10 @@ export class WaterSystem {
 
           vec2 p = vWorldPos.xz;
           float eps = 0.06;
-          float hL = waveHeight(p - vec2(eps, 0.0), uTime);
+          float hC = waveHeight(p, uTime);
           float hR = waveHeight(p + vec2(eps, 0.0), uTime);
-          float hD = waveHeight(p - vec2(0.0, eps), uTime);
           float hU = waveHeight(p + vec2(0.0, eps), uTime);
-          vec3 waveN = normalize(vec3((hL - hR) * 5.2, 1.0, (hD - hU) * 5.2));
+          vec3 waveN = normalize(vec3((hC - hR) * 10.4, 1.0, (hC - hU) * 10.4));
           vec2 nUv1 = p * 0.24 + vec2(uTime * 0.032, -uTime * 0.022);
           vec2 nUv2 = p * 0.37 + vec2(-uTime * 0.026, uTime * 0.028);
           vec3 mapN1 = texture2D(uWaterNormalMap, nUv1).rgb * 2.0 - 1.0;
@@ -247,6 +252,9 @@ export class WaterSystem {
     mainCam: THREE.PerspectiveCamera,
   ): void {
     if (!this.planarEnabled) return;
+    this.projScreenMat.multiplyMatrices(mainCam.projectionMatrix, mainCam.matrixWorldInverse);
+    this.reflFrustum.setFromProjectionMatrix(this.projScreenMat);
+    if (!this.reflFrustum.intersectsBox(this.pondWorldBox)) return;
     this.frameCounter++;
     if (this.frameCounter % 2 !== 0) return;
 

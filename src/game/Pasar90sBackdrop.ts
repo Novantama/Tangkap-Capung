@@ -90,6 +90,7 @@ export class Pasar90sBackdrop {
   private readonly smokePuffs: SmokePuff[] = [];
 
   private readonly kiosRingMesh: THREE.Mesh;
+  private animTick = 0;
   private readonly snackPickupGroup = new THREE.Group();
   private readonly snackOrbMesh: THREE.Mesh;
   private readonly snackBeamMesh: THREE.Mesh;
@@ -596,24 +597,27 @@ export class Pasar90sBackdrop {
     this.festoonHaloInst.visible = this.festoonHaloMat.opacity > 0.04;
 
     // 2. Fluttering market pennant flags reacting to afternoon wind
-    const windMult = windActive ? 2.6 : 1.0;
-    const swayAmp = windActive ? 0.52 : 0.16;
-    for (let i = 0; i < this.pennantBase.length; i++) {
-      const b = this.pennantBase[i];
-      const swing = Math.sin(elapsedTime * 3.2 * windMult + b.phase) * swayAmp;
-      this.dummy.position.copy(b.pos);
-      this.dummy.rotation.set(swing, b.yaw + Math.PI * 0.5, swing * 0.45);
-      this.dummy.scale.setScalar(1);
-      this.dummy.updateMatrix();
-      this.pennantInst.setMatrixAt(i, this.dummy.matrix);
-    }
-    this.pennantInst.instanceMatrix.needsUpdate = true;
+    const stepHeavy = windActive || ((++this.animTick & 1) === 0);
+    if (stepHeavy) {
+      const windMult = windActive ? 2.6 : 1.0;
+      const swayAmp = windActive ? 0.52 : 0.16;
+      for (let i = 0; i < this.pennantBase.length; i++) {
+        const b = this.pennantBase[i];
+        const swing = Math.sin(elapsedTime * 3.2 * windMult + b.phase) * swayAmp;
+        this.dummy.position.copy(b.pos);
+        this.dummy.rotation.set(swing, b.yaw + Math.PI * 0.5, swing * 0.45);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.pennantInst.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.pennantInst.instanceMatrix.needsUpdate = true;
 
-    // 3. Lively gently animated market villagers (chatting, fanning, browsing)
-    for (const v of this.villagers) {
-      v.obj.position.y = v.baseY + Math.abs(Math.sin(elapsedTime * v.speed + v.phase)) * 0.032;
-      v.obj.rotation.y = v.baseRotY + Math.sin(elapsedTime * 0.75 + v.phase) * 0.24;
-      v.obj.rotation.z = Math.sin(elapsedTime * v.speed * 0.8 + v.phase) * 0.03;
+      // 3. Lively gently animated market villagers (chatting, fanning, browsing)
+      for (const v of this.villagers) {
+        v.obj.position.y = v.baseY + Math.abs(Math.sin(elapsedTime * v.speed + v.phase)) * 0.032;
+        v.obj.rotation.y = v.baseRotY + Math.sin(elapsedTime * 0.75 + v.phase) * 0.24;
+        v.obj.rotation.z = Math.sin(elapsedTime * v.speed * 0.8 + v.phase) * 0.03;
+      }
     }
 
     // 4. Rising warm charcoal sate smoke plumes

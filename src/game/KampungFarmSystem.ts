@@ -1064,8 +1064,8 @@ export class KampungFarmSystem {
     const kemangi = packScene.getObjectByName('RumpunKemangi');
     if (tomat && cabe && kemangi) {
       this.fallbackCropsGroup.visible = false;
-      this.addInstancedGlb(this.glbFarmGroup, tomat, this.tomatoPlacements, true, true);
-      this.addInstancedGlb(this.glbFarmGroup, cabe, this.chiliPlacements, true, true);
+      this.addInstancedGlb(this.glbFarmGroup, tomat, this.tomatoPlacements, false, true);
+      this.addInstancedGlb(this.glbFarmGroup, cabe, this.chiliPlacements, false, true);
       this.addInstancedGlb(this.glbFarmGroup, kemangi, this.kemangiPlacements, false, true);
     }
 
@@ -1099,7 +1099,7 @@ export class KampungFarmSystem {
         clone.traverse((obj) => {
           if (!(obj as THREE.Mesh).isMesh) return;
           const m = obj as THREE.Mesh;
-          m.castShadow = true;
+          m.castShadow = ch.kind !== 'chick';
           m.receiveShadow = true;
           if (ch.kind === 'hen' && m.material instanceof THREE.MeshStandardMaterial) {
             if (m.material.name.includes('PlumageHen')) {

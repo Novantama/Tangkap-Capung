@@ -104,7 +104,10 @@ export class WorldController {
     this.env.water.excludeFromReflection.push(
       this.vfx.group,
       this.sky.starsPoints,
-      this.dragonflies.fxGroup,
+      this.dragonflies.group,
+      this.grass.mesh,
+      this.env.foliageRoot,
+      this.env.farmSystem.group,
     );
 
     scene.add(this.sky.group);
@@ -118,6 +121,11 @@ export class WorldController {
     const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
     const rgbe = new RGBELoader();
+    let settled = 0;
+    const markSettled = () => {
+      settled++;
+      if (settled >= 3) pmrem.dispose();
+    };
 
     const loadOne = (key: 'golden' | 'sunset' | 'magrib', relPath: string, applyImmediate = false) => {
       rgbe.load(
@@ -131,17 +139,22 @@ export class WorldController {
             scene.environmentIntensity = 0.92;
             this.hdriPhase = 0;
           }
+          markSettled();
         },
         undefined,
         (err) => {
           console.warn(`[WorldController] HDRI ${key} failed to load:`, err);
+          markSettled();
         },
       );
     };
 
     loadOne('golden', 'assets/ph/hdri/golden_bay_1k.hdr', true);
-    loadOne('sunset', 'assets/cc0/sunset_1k.hdr', false);
-    loadOne('magrib', 'assets/ph/hdri/evening_road_01_puresky_1k.hdr', false);
+    window.setTimeout(() => loadOne('sunset', 'assets/cc0/sunset_1k.hdr', false), 1200);
+    window.setTimeout(
+      () => loadOne('magrib', 'assets/ph/hdri/evening_road_01_puresky_1k.hdr', false),
+      2600,
+    );
   }
 
   public async loadProductionAssets(

@@ -81,7 +81,11 @@ export class GameEngine {
   private currentFps = 60;
   private lastSceneCalls = 0;
   private lastSceneTris = 0;
-  private statsAccum = 1.0;
+  private renderTick = 0;
+  private perfWarmupSec = 0;
+  private lowFpsStreak = 0;
+  private highFpsStreak = 0;
+  private adaptiveGrassTrimmed = false;
   private hudEmitAccum = 0;
   private lastAimResult: AimTargetResult = {
     status: 'none',
@@ -104,13 +108,13 @@ export class GameEngine {
     this.cameraCtrl = new CameraPhotoController();
 
     const saved = this.session.getSettings();
-    this.quality = this.forceLowMode ? 'low' : saved.quality;
-    this.bloomEnabled = this.forceLowMode ? false : saved.bloom;
-
     this.capabilities = capabilities ?? checkWebGLSupport();
     if (!this.capabilities.ok && !this.forceLowMode) {
       throw new Error(this.capabilities.reason ?? 'WebGL tidak tersedia di perangkat ini.');
     }
+    const autoSoftwareLow = this.forceLowMode || Boolean(this.capabilities.isSoftware);
+    this.quality = autoSoftwareLow ? 'low' : saved.quality;
+    this.bloomEnabled = autoSoftwareLow ? false : saved.bloom;
 
     this.renderer = this.createSafeRenderer(canvas);
     const profile = QUALITY_PROFILES[this.quality];
@@ -122,6 +126,8 @@ export class GameEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
@@ -168,7 +174,7 @@ export class GameEngine {
       this.quality,
       {
         supportsHalfFloat: this.capabilities.supportsHalfFloat,
-        forceDirectRender: this.forceLowMode,
+        forceDirectRender: this.forceLowMode || Boolean(this.capabilities.isSoftware),
         lockDprOne: this.forceLowMode,
       },
     );
@@ -178,8 +184,13 @@ export class GameEngine {
     this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
     window.addEventListener('resize', this.handleResize);
 
-    this.world.loadMultiPhaseHDRIs(this.renderer, this.scene);
-    void this.world.loadProductionAssets(this.player, callbacks.onAssetProgress, () => this.emitHud());
+    if (!autoSoftwareLow) {
+      this.world.loadMultiPhaseHDRIs(this.renderer, this.scene);
+    }
+    void this.world.loadProductionAssets(this.player, callbacks.onAssetProgress, () => {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.emitHud();
+    });
     this.exposeDebugHandle();
 
     this.world.updateLighting(0, this.player.position, this.scene);
@@ -297,7 +308,7 @@ export class GameEngine {
         this.audio.silenceProximityBuzz(true);
         this.syncGameplayLookActive();
         this.emitHud();
-        this.callbacks.onDayEnd(this.buildSnapshot());
+        this.callbacks.onDayEnd(this.buildSnapshot(true));
       },
       simulateCatch: (speciesId: SpeciesId = 'merah', isPerfect = true, isGolden = false) => {
         this.session.simulateCatch(speciesId, isPerfect, this.getCatchDeps(), this.cameraCtrl.cameraYaw, isGolden);
@@ -403,6 +414,28 @@ export class GameEngine {
         nearPasarKios: this.world.env.isNearPasarKios(this.player.position.x, this.player.position.z),
         firstBush: this.world.env.bushes[0] ? { ...this.world.env.bushes[0] } : null,
       }),
+      getPerfState: () => ({
+        fps: this.currentFps,
+        quality: this.quality,
+        dpr: +this.renderer.getPixelRatio().toFixed(2),
+        dynamicResScale: this.post.getDynamicResolutionScale(),
+        bypassPost: this.post.isRuntimeBypassingPost(),
+        adaptiveGrassTrimmed: this.adaptiveGrassTrimmed,
+        grassCount: this.world.grass.mesh.count,
+        drawCalls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        shadowAutoUpdate: this.renderer.shadowMap.autoUpdate,
+        dragonflyNoShadow: this.world.dragonflies.group.children.every((g) => {
+          let anyShadow = false;
+          g.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh && o.castShadow) anyShadow = true;
+          });
+          return !anyShadow;
+        }),
+      }),
+      simulateFpsGovernorSample: (fps: number) => {
+        this.stepAdaptive60FpsGovernor(fps, true);
+      },
     };
   }
 
@@ -446,10 +479,48 @@ export class GameEngine {
     this.session.updateSettings({ quality: targetQ });
     const profile = QUALITY_PROFILES[targetQ];
     this.world.applyQuality(profile, this.capabilities.supportsHalfFloat, this.forceLowMode);
-    this.post.setForceLowMode(this.forceLowMode || targetQ === 'low');
+    this.lowFpsStreak = 0;
+    this.highFpsStreak = 0;
+    this.adaptiveGrassTrimmed = false;
+    this.post.setForceLowMode(
+      this.forceLowMode || Boolean(this.capabilities.isSoftware) || targetQ === 'low',
+      this.forceLowMode || targetQ === 'low',
+    );
     this.post.rebuild(targetQ);
     this.post.setBloomEnabled(this.bloomEnabled);
+    this.renderer.shadowMap.needsUpdate = true;
     this.emitHud();
+  }
+
+  private stepAdaptive60FpsGovernor(measuredFps: number, forceEvaluate = false): void {
+    if (!forceEvaluate && (this.forceLowMode || this.capabilities.isSoftware)) return;
+    if (!forceEvaluate && (this.paused || this.contextLost || this.perfWarmupSec < 2.0)) return;
+
+    const curScale = this.post.getDynamicResolutionScale();
+    if (measuredFps < 55) {
+      this.lowFpsStreak++;
+      this.highFpsStreak = 0;
+      if (curScale > 0.68) {
+        this.post.setDynamicResolutionScale(Math.max(0.68, curScale - 0.1));
+      } else if (this.lowFpsStreak >= 2 && this.quality !== 'ultra') {
+        if (!this.post.isRuntimeBypassingPost()) {
+          this.post.setRuntimeBypassPost(true);
+        }
+        if (!this.adaptiveGrassTrimmed) {
+          this.adaptiveGrassTrimmed = true;
+          this.world.grass.setDensity(Math.round(QUALITY_PROFILES[this.quality].grassCount * 0.65));
+        }
+      }
+    } else if (measuredFps >= 59) {
+      this.lowFpsStreak = 0;
+      this.highFpsStreak++;
+      if (this.highFpsStreak >= 6 && curScale < 1.0 && !this.post.isRuntimeBypassingPost()) {
+        this.post.setDynamicResolutionScale(Math.min(1.0, curScale + 0.05));
+      }
+    } else {
+      this.lowFpsStreak = 0;
+      this.highFpsStreak = 0;
+    }
   }
 
   public cycleQuality(): GraphicsQuality {
@@ -564,12 +635,14 @@ export class GameEngine {
     this.lastFrameTime = now;
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
+    if (!this.paused && !this.contextLost) this.perfWarmupSec += dt;
     this.fpsAccum += Math.max(rawDt, 0.001);
     this.fpsFrames++;
     if (this.fpsAccum >= 0.45) {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+      this.stepAdaptive60FpsGovernor(this.currentFps);
     }
 
     if (this.mode === 'menu') {
@@ -831,34 +904,22 @@ export class GameEngine {
       this.audio.silenceProximityBuzz(true);
       this.syncGameplayLookActive();
       this.emitHud();
-      this.callbacks.onDayEnd(this.buildSnapshot());
+      this.callbacks.onDayEnd(this.buildSnapshot(true));
     }
   }
 
   private renderFrame(dt: number): void {
+    this.renderTick++;
+    if (QUALITY_PROFILES[this.quality].shadows) {
+      const stride = this.quality === 'ultra' ? 1 : this.mode === 'menu' ? 4 : 2;
+      if (this.renderTick % stride === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
     this.world.env.water.renderReflection(this.renderer, this.scene, this.camera);
     this.post.render(dt);
-    this.statsAccum += dt;
-    if (this.statsAccum >= 1.0) {
-      this.statsAccum = 0;
-      let calls = 0;
-      let tris = 0;
-      this.scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh && obj.visible) {
-          calls++;
-          const mesh = obj as THREE.Mesh;
-          const idxCount = mesh.geometry.index
-            ? mesh.geometry.index.count
-            : (mesh.geometry.attributes.position?.count ?? 0);
-          const mult = (mesh as THREE.InstancedMesh).isInstancedMesh
-            ? (mesh as THREE.InstancedMesh).count
-            : 1;
-          tris += Math.round((idxCount / 3) * mult);
-        }
-      });
-      this.lastSceneCalls = calls;
-      this.lastSceneTris = tris;
-    }
+    this.lastSceneCalls = this.renderer.info.render.calls;
+    this.lastSceneTris = this.renderer.info.render.triangles;
   }
 
   private computeCompassTarget(): CompassTarget | null {
@@ -894,7 +955,7 @@ export class GameEngine {
     return { label, icon, distance: Math.round(dist), angleDeg, kind };
   }
 
-  private buildSnapshot(): HudSnapshot {
+  private buildSnapshot(includeSpeciesHistory = false): HudSnapshot {
     const { clockText, phaseLabel, dayProgress } = this.session.getClockAndPhase();
     const nearTree = this.world.env.isNearTree(this.player.position.x, this.player.position.z);
     const nearPasarKios = this.world.env.isNearPasarKios(this.player.position.x, this.player.position.z);
@@ -932,8 +993,12 @@ export class GameEngine {
       lungeCooldownRatio: this.player.getLungeCooldownRatio(),
       totalCaught: this.session.totalCaught,
       perfectCatches: this.session.perfectCatches,
-      speciesCaught: { ...this.session.speciesCaught },
-      allTimeSpeciesCaught: this.session.getAllTimeSpeciesCaught(),
+      speciesCaught: includeSpeciesHistory
+        ? { ...this.session.speciesCaught }
+        : this.session.speciesCaught,
+      allTimeSpeciesCaught: includeSpeciesHistory
+        ? this.session.getAllTimeSpeciesCaught()
+        : this.session.speciesCaught,
       sapCharges: this.player.sapCharges,
       maxSapCharges: this.player.maxSapCharges,
       stance: this.player.stance,
@@ -976,7 +1041,7 @@ export class GameEngine {
   }
 
   public getHudSnapshot(): HudSnapshot {
-    return this.buildSnapshot();
+    return this.buildSnapshot(true);
   }
 
   public getDiscoveredCount(): number {

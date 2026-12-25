@@ -165,6 +165,8 @@ export class PostProcessingPipeline {
   private quality: GraphicsQuality = 'high';
   private bloomEnabled = true;
   private dofStrength = 0;
+  private dynamicResScale = 1.0;
+  private runtimeBypassPost = false;
   private initialized = false;
   private disposed = false;
   private buildToken = 0;
@@ -189,16 +191,41 @@ export class PostProcessingPipeline {
     this.rebuild(initialQuality);
   }
 
-  public setForceLowMode(enabled: boolean): void {
-    this.forceDirectRender = enabled;
-    this.lockDprOne = enabled;
+  public setForceLowMode(forceDirect: boolean, lockDpr = forceDirect): void {
+    this.forceDirectRender = forceDirect;
+    this.lockDprOne = lockDpr;
   }
 
   private computeDpr(profile: QualityProfile): number {
     if (this.lockDprOne) return 1;
     const isMobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 820;
-    const dprCap = Math.min(profile.dprCap, isMobile ? 1.5 : 2.0);
-    return Math.min(window.devicePixelRatio || 1, dprCap);
+    const dprCap = Math.min(profile.dprCap, isMobile ? 1.35 : 1.75);
+    const raw = Math.min(window.devicePixelRatio || 1, dprCap) * this.dynamicResScale;
+    return Math.max(0.65, +raw.toFixed(2));
+  }
+
+  public setDynamicResolutionScale(scale: number): void {
+    if (this.lockDprOne) return;
+    const clamped = THREE.MathUtils.clamp(+scale.toFixed(2), 0.68, 1.0);
+    if (Math.abs(clamped - this.dynamicResScale) < 0.01) return;
+    this.dynamicResScale = clamped;
+    this.resize(window.innerWidth, window.innerHeight);
+  }
+
+  public getDynamicResolutionScale(): number {
+    return this.dynamicResScale;
+  }
+
+  public setRuntimeBypassPost(bypass: boolean): void {
+    if (this.runtimeBypassPost === bypass) return;
+    this.runtimeBypassPost = bypass;
+    this.renderer.toneMapping =
+      bypass || !this.composer ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = QUALITY_PROFILES[this.quality].exposure;
+  }
+
+  public isRuntimeBypassingPost(): boolean {
+    return this.runtimeBypassPost;
   }
 
   public rebuild(quality: GraphicsQuality): void {
@@ -206,6 +233,8 @@ export class PostProcessingPipeline {
     const token = ++this.buildToken;
     const profile = QUALITY_PROFILES[quality];
 
+    this.dynamicResScale = 1.0;
+    this.runtimeBypassPost = false;
     this.clearComposer();
 
     const w = window.innerWidth;
@@ -269,7 +298,7 @@ export class PostProcessingPipeline {
 
       const bloomEffect = new pp.BloomEffect({
         mipmapBlur: true,
-        resolutionScale: quality === 'ultra' ? 0.6 : 0.5,
+        resolutionScale: quality === 'ultra' ? 0.55 : 0.42,
         luminanceThreshold: 1.15,
         luminanceSmoothing: 0.2,
         intensity: this.bloomEnabled ? 0.42 : 0.0,
@@ -342,7 +371,9 @@ export class PostProcessingPipeline {
         return;
       }
 
-      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.toneMapping = this.runtimeBypassPost
+        ? THREE.ACESFilmicToneMapping
+        : THREE.NoToneMapping;
       this.composer = composer;
       this.n8aoPass = n8aoPass;
       this.bloomEffect = bloomEffect;
@@ -412,7 +443,12 @@ export class PostProcessingPipeline {
 
   public render(deltaSeconds: number): void {
     if (!this.initialized) return;
-    if (this.composer && QUALITY_PROFILES[this.quality].usePost && !this.forceDirectRender) {
+    if (
+      this.composer &&
+      QUALITY_PROFILES[this.quality].usePost &&
+      !this.forceDirectRender &&
+      !this.runtimeBypassPost
+    ) {
       this.composer.render(deltaSeconds);
     } else {
       this.renderer.render(this.scene, this.camera);

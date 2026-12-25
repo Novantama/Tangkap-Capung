@@ -247,7 +247,7 @@ export class Environment {
   private readonly sapRingMesh: THREE.Mesh;
   private readonly posRondaBulbLight: THREE.PointLight;
   private readonly heroPropsRoot = new THREE.Group();
-  private readonly foliageRoot = new THREE.Group();
+  public readonly foliageRoot = new THREE.Group();
   private readonly jarInteriorGroup = new THREE.Group();
   private readonly hangingKites: THREE.Object3D[] = [];
   private readonly tropicalTrees: TropicalTreesHandle;
@@ -843,7 +843,7 @@ export class Environment {
     for (const [tx, tz, sc, rot, use02] of rimTrees) {
       const src = use02 ? bundle.island_tree_02?.scene : bundle.island_tree_01?.scene;
       if (!src) continue;
-      this.heroPropsRoot.add(placeExactModel(src, tx, getTerrainHeight(tx, tz), tz, rot, sc, true, false, true, 0.25));
+      this.heroPropsRoot.add(placeExactModel(src, tx, getTerrainHeight(tx, tz), tz, rot, sc, false, false, true, 0.25));
     }
 
     // 3. KAMPUNG 1990-AN HERO KIT
@@ -1090,7 +1090,7 @@ export class Environment {
 
     const cardsPerBush = 12;
     const inst = new THREE.InstancedMesh(cardGeo, bushMat, allCenters.length * cardsPerBush);
-    inst.castShadow = true;
+    inst.castShadow = false;
     inst.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
@@ -1194,7 +1194,7 @@ export class Environment {
 
     const perPerch = 3;
     const inst = new THREE.InstancedMesh(fGeo, fMat, this.flowerPerches.length * perPerch);
-    inst.castShadow = true;
+    inst.castShadow = false;
     inst.receiveShadow = true;
 
     const dummy = new THREE.Object3D();

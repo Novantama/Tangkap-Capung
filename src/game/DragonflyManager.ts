@@ -55,7 +55,7 @@ interface DragonflyInstance {
   modelGroup: THREE.Group | null;
   isFallbackMesh: boolean;
   wings: THREE.Object3D[];
-  bodyMat: THREE.MeshPhysicalMaterial | null;
+  bodyMat: THREE.MeshStandardMaterial | null;
   glintSprite: THREE.Sprite | null;
   alertSprite: THREE.Sprite | null;
 }
@@ -132,6 +132,9 @@ export class DragonflyManager {
   private env: Environment;
 
   private glbTemplate: THREE.Object3D | null = null;
+  private readonly sharedEyeMats = new Map<SpeciesId, THREE.MeshStandardMaterial>();
+  private readonly sharedWingMats = new Map<SpeciesId, THREE.MeshStandardMaterial>();
+  private visualTick = 0;
   private readonly modelRoot = new THREE.Group();
   private readonly ringInst: THREE.InstancedMesh;
   private readonly sparkInst: THREE.InstancedMesh;
@@ -234,7 +237,9 @@ export class DragonflyManager {
         const mesh = obj as THREE.Mesh;
         if (d.isFallbackMesh) mesh.geometry.dispose();
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) m.dispose();
+        for (const m of mats) {
+          if (!m.userData?.sharedSpeciesMat) m.dispose();
+        }
       } else if ((obj as THREE.Sprite).isSprite) {
         (obj as THREE.Sprite).material.dispose();
       }
@@ -252,15 +257,14 @@ export class DragonflyManager {
     const s = SPECIES_SCALE[d.species.id] ?? 1.1;
     g.scale.setScalar(s);
 
-    const bodyMat = new THREE.MeshPhysicalMaterial({
+    const bodyMat = new THREE.MeshStandardMaterial({
       color: d.species.bodyColor,
       emissive: d.species.iridescent ? d.species.accentColor : d.species.bodyColor,
       emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 1.1 : 0.2,
-      roughness: 0.25,
-      metalness: 0.55,
-      clearcoat: 0.9,
+      roughness: 0.22,
+      metalness: 0.52,
     });
-    const wingMat = new THREE.MeshPhysicalMaterial({
+    const wingMat = new THREE.MeshStandardMaterial({
       color: d.species.wingColor,
       transparent: true,
       opacity: 0.72,
@@ -362,7 +366,7 @@ export class DragonflyManager {
       }
     });
 
-    const bodyMat = new THREE.MeshPhysicalMaterial({
+    const bodyMat = new THREE.MeshStandardMaterial({
       color: d.species.bodyColor,
       map: bodyOrigMap,
       normalMap: bodyOrigNormal,
@@ -370,45 +374,48 @@ export class DragonflyManager {
       roughnessMap: bodyOrigRoughness,
       emissive: d.species.iridescent ? d.species.accentColor : d.species.bodyColor,
       emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 1.15 : d.species.iridescent ? 0.42 : 0.14,
-      roughness: bodyOrigRoughness ? 1.0 : 0.22,
+      roughness: bodyOrigRoughness ? 0.85 : 0.2,
       metalness: 0.48,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      iridescence: d.species.iridescent ? 1.0 : 0.65,
-      iridescenceIOR: 1.58,
+      envMapIntensity: 1.15,
     });
 
-    const eyeTint = new THREE.Color(0x161418).lerp(new THREE.Color(d.species.accentColor), 0.28);
-    const eyeMat = new THREE.MeshPhysicalMaterial({
-      color: eyeTint,
-      map: eyeOrigMap,
-      normalMap: eyeOrigNormal,
-      normalScale: new THREE.Vector2(0.9, 0.9),
-      roughness: 0.12,
-      metalness: 0.28,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      iridescence: 0.75,
-      iridescenceIOR: 1.48,
-    });
+    let eyeMat = this.sharedEyeMats.get(d.species.id);
+    if (!eyeMat) {
+      const eyeTint = new THREE.Color(0x161418).lerp(new THREE.Color(d.species.accentColor), 0.28);
+      eyeMat = new THREE.MeshStandardMaterial({
+        color: eyeTint,
+        map: eyeOrigMap,
+        normalMap: eyeOrigNormal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        roughness: 0.14,
+        metalness: 0.3,
+        envMapIntensity: 1.15,
+      });
+      eyeMat.userData.sharedSpeciesMat = true;
+      this.sharedEyeMats.set(d.species.id, eyeMat);
+    }
 
-    const wingMat = new THREE.MeshPhysicalMaterial({
-      color: d.species.wingColor,
-      map: wingOrigMap,
-      normalMap: wingOrigNormal,
-      normalScale: new THREE.Vector2(0.55, 0.55),
-      transparent: true,
-      alphaTest: 0.04,
-      opacity: 0.94,
-      roughness: 0.12,
-      metalness: 0.12,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      iridescence: 1.0,
-      iridescenceIOR: 1.45,
-      emissive: d.species.rarityLabel === 'Legendaris' ? d.species.accentColor : 0x000000,
-      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 0.48 : 0.0,
-    });
+    let wingMat = this.sharedWingMats.get(d.species.id);
+    if (!wingMat) {
+      wingMat = new THREE.MeshStandardMaterial({
+        color: d.species.wingColor,
+        map: wingOrigMap,
+        normalMap: wingOrigNormal,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        transparent: true,
+        alphaTest: 0.04,
+        opacity: 0.92,
+        roughness: 0.14,
+        metalness: 0.15,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        envMapIntensity: 1.2,
+        emissive: d.species.rarityLabel === 'Legendaris' ? d.species.accentColor : 0x000000,
+        emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 0.48 : 0.0,
+      });
+      wingMat.userData.sharedSpeciesMat = true;
+      this.sharedWingMats.set(d.species.id, wingMat);
+    }
 
     const wings: THREE.Object3D[] = [];
     g.traverse((obj) => {
@@ -417,7 +424,8 @@ export class DragonflyManager {
       }
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.castShadow = true;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
         if (mesh.name.includes('Body')) {
           mesh.material = bodyMat;
         } else if (mesh.name.includes('Eye')) {
@@ -1099,6 +1107,7 @@ export class DragonflyManager {
   }
 
   private syncVisuals(elapsedTime: number, playerPos: THREE.Vector3): void {
+    this.visualTick++;
     let goldenFound = false;
     for (let i = 0; i < MAX_BUGS; i++) {
       const d = this.dragonflies[i];
@@ -1108,6 +1117,8 @@ export class DragonflyManager {
         continue;
       }
 
+      const dist = Math.hypot(d.position.x - playerPos.x, d.position.z - playerPos.z);
+
       if (d.modelGroup) {
         d.modelGroup.visible = true;
         d.modelGroup.position.copy(d.position);
@@ -1116,13 +1127,15 @@ export class DragonflyManager {
         const baseScale = SPECIES_SCALE[d.species.id] ?? 1.1;
         d.modelGroup.scale.setScalar(d.isGolden ? baseScale * 1.24 : baseScale);
 
-        const flapFore = Math.sin(d.wingPhase) * 0.56;
-        const flapHind = Math.sin(d.wingPhase + 1.1) * 0.56;
-        for (const w of d.wings) {
-          const isLeft = w.name.endsWith('L');
-          const isFore = w.name.startsWith('Fore');
-          const ang = isFore ? flapFore : flapHind;
-          w.rotation.z = isLeft ? -ang : ang;
+        if (dist <= 20 || d.isGolden || ((this.visualTick + i) & 3) === 0) {
+          const flapFore = Math.sin(d.wingPhase) * 0.56;
+          const flapHind = Math.sin(d.wingPhase + 1.1) * 0.56;
+          for (const w of d.wings) {
+            const isLeft = w.name.endsWith('L');
+            const isFore = w.name.startsWith('Fore');
+            const ang = isFore ? flapFore : flapHind;
+            w.rotation.z = isLeft ? -ang : ang;
+          }
         }
 
         if (d.isGolden && d.bodyMat) {
@@ -1151,11 +1164,10 @@ export class DragonflyManager {
         }
 
         if (d.alertSprite) {
-          d.alertSprite.visible = d.alertLevel > 0.38 && d.state !== 'fleeing';
+          d.alertSprite.visible = dist <= 20 && d.alertLevel > 0.38 && d.state !== 'fleeing';
         }
       }
 
-      const dist = Math.hypot(d.position.x - playerPos.x, d.position.z - playerPos.z);
       if (dist < 8.5) {
         const gy = Math.max(0.05, getTerrainHeight(d.position.x, d.position.z) + 0.06);
         this.dummy.position.set(d.position.x, gy, d.position.z);
