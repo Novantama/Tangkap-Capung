@@ -51,11 +51,16 @@ export class InputManager {
   private prevGamepadBook = false;
   private prevGamepadPause = false;
 
-  // Mouse drag for camera orbit & left-click hold aiming
+  // Mouse drag & unrestricted 360° desktop free-look / pointer lock
+  private gameplayLookActive = false;
+  private programmaticPointerUnlock = false;
   private isDraggingCamera = false;
   private isAimDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private lastHoverX: number | null = null;
+  private lastHoverY: number | null = null;
+  private freeCursorEdgePan = 0;
   // Touch catch-button hold-and-slide aiming
   private catchPointerId: number | null = null;
   private lastCatchX = 0;
@@ -94,6 +99,42 @@ export class InputManager {
 
   public setInvertY(invert: boolean): void {
     this.invertY = invert;
+  }
+
+  public setGameplayLookActive(active: boolean): void {
+    const isTouch = document.body.classList.contains('is-touch');
+    this.gameplayLookActive = active;
+    if (!active) {
+      this.freeCursorEdgePan = 0;
+      this.lastHoverX = null;
+      this.lastHoverY = null;
+      if (document.pointerLockElement === this.canvas) {
+        this.programmaticPointerUnlock = true;
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // Ignore
+        }
+        window.setTimeout(() => {
+          this.programmaticPointerUnlock = false;
+        }, 80);
+      }
+    } else if (!isTouch) {
+      this.requestPointerLockSafe();
+    }
+  }
+
+  private requestPointerLockSafe(): void {
+    if (document.body.classList.contains('is-touch')) return;
+    if (document.pointerLockElement === this.canvas) return;
+    try {
+      const req = this.canvas.requestPointerLock?.() as Promise<void> | undefined;
+      if (req && typeof req.catch === 'function') {
+        req.catch(() => {});
+      }
+    } catch {
+      // Fallback free-hover + edge-pan 360° still works smoothly
+    }
   }
 
   private bindGamepadEvents(): void {
@@ -146,12 +187,29 @@ export class InputManager {
       this.catchHeld = false;
       this.isDraggingCamera = false;
       this.isAimDragging = false;
+      this.freeCursorEdgePan = 0;
+      this.lastHoverX = null;
+      this.lastHoverY = null;
       this.catchPointerId = null;
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      if (
+        document.pointerLockElement !== this.canvas &&
+        this.gameplayLookActive &&
+        !this.programmaticPointerUnlock &&
+        !document.body.classList.contains('is-touch')
+      ) {
+        this.onTogglePause?.();
+      }
     });
   }
 
   private bindMouse(): void {
     this.canvas.addEventListener('mousedown', (e) => {
+      if (this.gameplayLookActive && !document.body.classList.contains('is-touch')) {
+        this.requestPointerLockSafe();
+      }
       if (e.button === 0) {
         if (!this.catchHeld) this.catchQueued = true;
         this.catchHeld = true;
@@ -166,23 +224,75 @@ export class InputManager {
     });
 
     window.addEventListener('mousemove', (e) => {
+      const ySign = this.invertY ? -1 : 1;
+      const isTouch = document.body.classList.contains('is-touch');
+
+      // 1. True unrestricted 360° Pointer Lock look (no button hold required!)
+      if (document.pointerLockElement === this.canvas && this.gameplayLookActive && !isTouch) {
+        const dx = clampDragDelta(e.movementX, 95);
+        const dy = clampDragDelta(e.movementY, 95);
+        this.cameraYawDelta -= dx * 0.0024 * this.sensitivity;
+        this.cameraPitchDelta += dy * 0.0022 * this.sensitivity * ySign;
+        this.freeCursorEdgePan = 0;
+        return;
+      }
+
+      // 2. Right-drag orbit or left-drag aiming
       if (this.isDraggingCamera) {
-        const dx = clampDragDelta(e.clientX - this.lastPointerX);
-        const dy = clampDragDelta(e.clientY - this.lastPointerY);
+        const dx = clampDragDelta(e.clientX - this.lastPointerX, 95);
+        const dy = clampDragDelta(e.clientY - this.lastPointerY, 95);
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
         this.cameraYawDelta -= dx * 0.0026 * this.sensitivity;
-        const ySign = this.invertY ? -1 : 1;
         this.cameraPitchDelta += dy * 0.0024 * this.sensitivity * ySign;
-      } else if (this.isAimDragging && this.catchHeld) {
-        const dx = clampDragDelta(e.clientX - this.lastPointerX);
-        const dy = clampDragDelta(e.clientY - this.lastPointerY);
+        return;
+      }
+      if (this.isAimDragging && this.catchHeld) {
+        const dx = clampDragDelta(e.clientX - this.lastPointerX, 95);
+        const dy = clampDragDelta(e.clientY - this.lastPointerY, 95);
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
         this.cameraYawDelta -= dx * 0.0022 * this.sensitivity;
-        const ySign = this.invertY ? -1 : 1;
         this.cameraPitchDelta += dy * 0.0022 * this.sensitivity * ySign;
+        return;
       }
+
+      // 3. Fallback free-cursor hover + edge-pan continuous 360° rotation when Pointer Lock isn't active
+      if (this.gameplayLookActive && !isTouch) {
+        let dx = 0;
+        let dy = 0;
+        if (Math.abs(e.movementX) > 0 || Math.abs(e.movementY) > 0) {
+          dx = e.movementX;
+          dy = e.movementY;
+        } else if (this.lastHoverX !== null && this.lastHoverY !== null) {
+          dx = e.clientX - this.lastHoverX;
+          dy = e.clientY - this.lastHoverY;
+        }
+        this.lastHoverX = e.clientX;
+        this.lastHoverY = e.clientY;
+        dx = clampDragDelta(dx, 95);
+        dy = clampDragDelta(dy, 95);
+        this.cameraYawDelta -= dx * 0.0022 * this.sensitivity;
+        this.cameraPitchDelta += dy * 0.0020 * this.sensitivity * ySign;
+
+        const w = Math.max(1, window.innerWidth);
+        const edgeMargin = Math.max(24, w * 0.08);
+        if (e.clientX <= edgeMargin) {
+          this.freeCursorEdgePan = Math.min(1, (edgeMargin - e.clientX) / edgeMargin);
+        } else if (e.clientX >= w - edgeMargin) {
+          this.freeCursorEdgePan = -Math.min(1, (e.clientX - (w - edgeMargin)) / edgeMargin);
+        } else {
+          this.freeCursorEdgePan = 0;
+        }
+      } else {
+        this.freeCursorEdgePan = 0;
+      }
+    });
+
+    window.addEventListener('mouseleave', () => {
+      this.freeCursorEdgePan = 0;
+      this.lastHoverX = null;
+      this.lastHoverY = null;
     });
 
     window.addEventListener('mouseup', (e) => {
@@ -386,6 +496,16 @@ export class InputManager {
 
     if (this.keys.has('KeyQ')) this.cameraYawDelta += 0.014 * this.sensitivity;
     if (this.keys.has('KeyR')) this.cameraYawDelta -= 0.014 * this.sensitivity;
+
+    // Continuous 360° edge-pan when pointer lock is unavailable on desktop
+    if (
+      this.gameplayLookActive &&
+      !document.body.classList.contains('is-touch') &&
+      document.pointerLockElement !== this.canvas &&
+      Math.abs(this.freeCursorEdgePan) > 0.01
+    ) {
+      this.cameraYawDelta += this.freeCursorEdgePan * 0.026 * this.sensitivity;
+    }
 
     // 2. Touch Joystick
     if (this.joyActive && Math.hypot(this.joyX, this.joyY) > 0.06) {

@@ -522,6 +522,14 @@ export class Player {
         // No dragonfly aimed at -> follow camera forward manually
         this.facingAngle = Math.atan2(-Math.sin(cameraYaw), -Math.cos(cameraYaw));
       }
+    } else if (!moving && this.dipTimer <= 0 && this.lungeTimer <= 0) {
+      // Gently turn boy & lidi to align with free 360° camera aim dot in front of him
+      const aimForward = Math.atan2(-Math.sin(cameraYaw), -Math.cos(cameraYaw));
+      const diffAim = Math.atan2(
+        Math.sin(aimForward - this.facingAngle),
+        Math.cos(aimForward - this.facingAngle),
+      );
+      this.facingAngle += diffAim * (1 - Math.exp(-6.5 * dt));
     }
 
     const angleDiff = Math.atan2(

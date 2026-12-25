@@ -18,6 +18,17 @@ export interface AimTargetResult {
   instanceIndex: number;
   position: THREE.Vector3 | null;
   isGolden?: boolean;
+  screenX?: number;
+  screenY?: number;
+}
+
+export interface LockedTargetStatus {
+  alive: boolean;
+  inRange: boolean;
+  distance: number;
+  species: SpeciesDefinition | null;
+  position: THREE.Vector3 | null;
+  isGolden: boolean;
 }
 
 export interface CatchHitResult {
@@ -324,30 +335,79 @@ export class DragonflyManager {
     const g = this.glbTemplate.clone(true) as THREE.Group;
     g.scale.setScalar(SPECIES_SCALE[d.species.id] ?? 1.1);
 
+    // First pass: capture authentic packed PBR textures exported from Blender 5.3
+    let bodyOrigMap: THREE.Texture | null = null;
+    let bodyOrigNormal: THREE.Texture | null = null;
+    let bodyOrigRoughness: THREE.Texture | null = null;
+    let eyeOrigMap: THREE.Texture | null = null;
+    let eyeOrigNormal: THREE.Texture | null = null;
+    let wingOrigMap: THREE.Texture | null = null;
+    let wingOrigNormal: THREE.Texture | null = null;
+
+    g.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      const orig = mesh.material as THREE.MeshStandardMaterial;
+      if (!orig) return;
+      if (mesh.name.includes('Body')) {
+        if (orig.map) bodyOrigMap = orig.map;
+        if (orig.normalMap) bodyOrigNormal = orig.normalMap;
+        if (orig.roughnessMap) bodyOrigRoughness = orig.roughnessMap;
+      } else if (mesh.name.includes('Eye')) {
+        if (orig.map) eyeOrigMap = orig.map;
+        if (orig.normalMap) eyeOrigNormal = orig.normalMap;
+      } else if (mesh.name.includes('Wing')) {
+        if (orig.map) wingOrigMap = orig.map;
+        if (orig.normalMap) wingOrigNormal = orig.normalMap;
+      }
+    });
+
     const bodyMat = new THREE.MeshPhysicalMaterial({
       color: d.species.bodyColor,
+      map: bodyOrigMap,
+      normalMap: bodyOrigNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: bodyOrigRoughness,
       emissive: d.species.iridescent ? d.species.accentColor : d.species.bodyColor,
-      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 1.2 : d.species.iridescent ? 0.45 : 0.16,
-      roughness: 0.2,
-      metalness: 0.58,
+      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 1.15 : d.species.iridescent ? 0.42 : 0.14,
+      roughness: bodyOrigRoughness ? 1.0 : 0.22,
+      metalness: 0.48,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      iridescence: d.species.iridescent ? 1.0 : 0.72,
-      iridescenceIOR: 1.6,
+      clearcoatRoughness: 0.08,
+      iridescence: d.species.iridescent ? 1.0 : 0.65,
+      iridescenceIOR: 1.58,
+    });
+
+    const eyeTint = new THREE.Color(0x161418).lerp(new THREE.Color(d.species.accentColor), 0.28);
+    const eyeMat = new THREE.MeshPhysicalMaterial({
+      color: eyeTint,
+      map: eyeOrigMap,
+      normalMap: eyeOrigNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.12,
+      metalness: 0.28,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      iridescence: 0.75,
+      iridescenceIOR: 1.48,
     });
 
     const wingMat = new THREE.MeshPhysicalMaterial({
       color: d.species.wingColor,
+      map: wingOrigMap,
+      normalMap: wingOrigNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       transparent: true,
-      opacity: 0.88,
-      roughness: 0.1,
-      metalness: 0.15,
+      alphaTest: 0.04,
+      opacity: 0.94,
+      roughness: 0.12,
+      metalness: 0.12,
       side: THREE.DoubleSide,
       depthWrite: false,
       iridescence: 1.0,
-      iridescenceIOR: 1.5,
+      iridescenceIOR: 1.45,
       emissive: d.species.rarityLabel === 'Legendaris' ? d.species.accentColor : 0x000000,
-      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 0.52 : 0.0,
+      emissiveIntensity: d.species.rarityLabel === 'Legendaris' ? 0.48 : 0.0,
     });
 
     const wings: THREE.Object3D[] = [];
@@ -360,9 +420,9 @@ export class DragonflyManager {
         mesh.castShadow = true;
         if (mesh.name.includes('Body')) {
           mesh.material = bodyMat;
+        } else if (mesh.name.includes('Eye')) {
+          mesh.material = eyeMat;
         } else if (mesh.name.includes('Wing')) {
-          const orig = mesh.material as THREE.MeshStandardMaterial;
-          if (orig.map) wingMat.map = orig.map;
           mesh.material = wingMat;
         }
       }
@@ -623,13 +683,62 @@ export class DragonflyManager {
     }
   }
 
+  public checkLockedTarget(
+    instanceIndex: number,
+    playerPos: THREE.Vector3,
+    maxReachMeters: number,
+  ): LockedTargetStatus {
+    const d = this.dragonflies[instanceIndex];
+    if (!d || d.state === 'respawn') {
+      return {
+        alive: false,
+        inRange: false,
+        distance: Infinity,
+        species: null,
+        position: null,
+        isGolden: false,
+      };
+    }
+    const chestY = playerPos.y + 0.95;
+    const distance = Math.hypot(
+      d.position.x - playerPos.x,
+      d.position.y - chestY,
+      d.position.z - playerPos.z,
+    );
+    return {
+      alive: true,
+      inRange: distance <= maxReachMeters + 0.85,
+      distance,
+      species: d.species,
+      position: d.position,
+      isGolden: d.isGolden,
+    };
+  }
+
+  public moveDragonflyDebug(index: number, x: number, y: number, z: number): boolean {
+    const d = this.dragonflies[index];
+    if (!d) return false;
+    d.state = 'perched';
+    d.prevState = 'perched';
+    d.timer = 999;
+    d.alertLevel = 0;
+    d.position.set(x, y, z);
+    d.homePos.set(x, y, z);
+    d.targetPos.set(x, y, z);
+    return true;
+  }
+
+  public getFirstActiveDragonflyIndex(): number {
+    return this.dragonflies.findIndex((d) => d.state !== 'respawn');
+  }
+
   public evaluateReticleTarget(
     camera: THREE.PerspectiveCamera,
     playerPos: THREE.Vector3,
     maxReachMeters: number,
     reticleScreenXNorm = 0.5,
     reticleScreenYNorm = 0.5,
-    reticlePxRadius = 52,
+    reticlePxRadius = 54,
     preferredIndex = -1,
   ): AimTargetResult {
     const w = window.innerWidth;
@@ -641,6 +750,8 @@ export class DragonflyManager {
     let bestIdx = -1;
     let bestPxDist = Infinity;
     let bestWorldDist = Infinity;
+    let bestSx = retX;
+    let bestSy = retY;
 
     camera.updateMatrixWorld();
 
@@ -664,8 +775,8 @@ export class DragonflyManager {
         d.position.z - playerPos.z,
       );
 
-      // Retain active lock while tracking inside reach (+0.45m grace for brief fluttering)
-      if (isPreferred && worldDist <= maxReachMeters + 0.45) {
+      // Retain active lock while tracking inside reach (+0.85m grace)
+      if (isPreferred && worldDist <= maxReachMeters + 0.85) {
         return {
           status: 'locked',
           species: d.species,
@@ -673,6 +784,8 @@ export class DragonflyManager {
           instanceIndex: i,
           position: d.position,
           isGolden: d.isGolden,
+          screenX: sx,
+          screenY: sy,
         };
       }
 
@@ -680,6 +793,8 @@ export class DragonflyManager {
         bestPxDist = pxDist;
         bestWorldDist = worldDist;
         bestIdx = i;
+        bestSx = sx;
+        bestSy = sy;
       }
     }
 
@@ -696,15 +811,19 @@ export class DragonflyManager {
         instanceIndex: bestIdx,
         position: bestBug.position,
         isGolden: bestBug.isGolden,
+        screenX: bestSx,
+        screenY: bestSy,
       };
     }
-    if (bestWorldDist <= maxReachMeters + 4.5) {
+    if (bestWorldDist <= maxReachMeters + 5.5) {
       return {
         status: 'too_far',
         species: bestBug.species,
         distance: bestWorldDist,
         instanceIndex: -1,
         position: null,
+        screenX: bestSx,
+        screenY: bestSy,
       };
     }
     return { status: 'none', species: null, distance: bestWorldDist, instanceIndex: -1, position: null };

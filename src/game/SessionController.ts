@@ -137,6 +137,8 @@ export class SessionController {
   public focusInSweetSpot = false;
   public pendingPerfectCatch = false;
   public pendingFocusStrike = false;
+  public lockedTargetIndex = -1;
+  public lockBrokenThisHold = false;
   public lockedTargetIndexAtRelease = -1;
 
   public speciesCaught: Record<SpeciesId, number> = makeEmptySpeciesCounts();
@@ -258,6 +260,8 @@ export class SessionController {
     this.holdDuration = 0;
     this.pendingPerfectCatch = false;
     this.pendingFocusStrike = false;
+    this.lockedTargetIndex = -1;
+    this.lockBrokenThisHold = false;
     this.lockedTargetIndexAtRelease = -1;
     this.score = 0;
     this.roundCoins = 0;
@@ -393,6 +397,7 @@ export class SessionController {
     inputState: InputState,
     player: Player,
     nearTree: boolean,
+    nearPasarKios: boolean,
     audio: AudioManager,
     onToast: (text: string, variant?: 'normal' | 'rainbow' | 'warn') => void,
     currentAimTargetIndex = -1,
@@ -405,23 +410,54 @@ export class SessionController {
       }
     }
 
-    if (inputState.catchHeld && player.sapCharges > 0 && !nearTree) {
-      this.holdDuration += dt;
-      if (this.holdDuration >= 0.22) {
-        if (!this.focusActive) {
+    if (inputState.catchHeld && player.sapCharges > 0 && !nearTree && !nearPasarKios) {
+      if (!this.lockBrokenThisHold) {
+        if (this.lockedTargetIndex < 0 && currentAimLocked && currentAimTargetIndex >= 0) {
+          // Instant sticky lock-on the moment mouse/catch button is held on an aimed dragonfly!
+          this.lockedTargetIndex = currentAimTargetIndex;
           this.focusActive = true;
           this.focusCycleTime = 0;
+          this.holdDuration = 0.25;
+          audio.playLockOn();
+        } else if (this.lockedTargetIndex < 0) {
+          this.holdDuration += dt;
+          if (this.holdDuration >= 0.15 && !this.focusActive) {
+            this.focusActive = true;
+            this.focusCycleTime = 0;
+          }
         }
-        this.focusCycleTime += dt;
-        const fm = SPECIES_BALANCE.focusMechanic;
-        const p = Math.min(1, (this.focusCycleTime % (fm.holdDurationSec + 0.1)) / fm.holdDurationSec);
-        const sw = this.getSweetSpotWindow();
-        this.focusInSweetSpot = currentAimLocked && p >= sw.min && p <= sw.max;
+
+        if (this.focusActive) {
+          this.focusCycleTime += dt;
+          const fm = SPECIES_BALANCE.focusMechanic;
+          const p = Math.min(1, (this.focusCycleTime % (fm.holdDurationSec + 0.1)) / fm.holdDurationSec);
+          const sw = this.getSweetSpotWindow();
+          this.focusInSweetSpot = this.lockedTargetIndex >= 0 && p >= sw.min && p <= sw.max;
+        }
       }
     }
 
     if (inputState.catchReleased) {
-      if (this.focusActive) {
+      if (this.lockBrokenThisHold) {
+        // Already failed because the dragonfly flew out of reach while holding
+        this.lockBrokenThisHold = false;
+        this.lockedTargetIndex = -1;
+        this.focusActive = false;
+        this.focusInSweetSpot = false;
+        this.holdDuration = 0;
+        this.pendingFocusStrike = false;
+        this.lockedTargetIndexAtRelease = -1;
+        this.pendingPerfectCatch = false;
+      } else if (this.lockedTargetIndex >= 0) {
+        this.pendingFocusStrike = true;
+        this.lockedTargetIndexAtRelease = this.lockedTargetIndex;
+        this.pendingPerfectCatch = this.focusInSweetSpot;
+        this.lockedTargetIndex = -1;
+        this.focusActive = false;
+        this.focusInSweetSpot = false;
+        this.holdDuration = 0;
+        if (player.triggerSwing()) audio.playSwing();
+      } else if (this.focusActive) {
         this.pendingFocusStrike = true;
         this.lockedTargetIndexAtRelease = currentAimLocked ? currentAimTargetIndex : -1;
         this.pendingPerfectCatch = this.focusInSweetSpot && currentAimLocked;

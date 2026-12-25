@@ -545,6 +545,8 @@ export interface HudSnapshot {
   focusInSweetSpot: boolean;
   aimTargetStatus: 'none' | 'too_far' | 'locked';
   aimTargetName: string | null;
+  aimTargetDistance: number;
+  isTargetLockedHold: boolean;
   windActive: boolean;
   portraitCam: boolean;
   quality: GraphicsQuality;

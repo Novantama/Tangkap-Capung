@@ -2771,3 +2771,91 @@ body:not(.is-touch) .toast-container {
     padding: 4px 6px;
   }
 }
+
+
+/* =====================================================================
+   PERSISTENT CENTER AIM DOT (Right in front of the boy, 360° free aim)
+   ===================================================================== */
+.aim-reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.aim-reticle-ring {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.8px solid rgba(255, 250, 235, 0.62);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.55), inset 0 0 4px rgba(0, 0, 0, 0.35);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.aim-reticle-dot {
+  position: absolute;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: #fffdf5;
+  box-shadow: 0 0 0 1.6px rgba(18, 12, 8, 0.85), 0 0 8px rgba(255, 248, 220, 0.7);
+  transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.aim-reticle.is-too-far .aim-reticle-ring {
+  transform: scale(1.14);
+  border-color: rgba(251, 191, 36, 0.85);
+}
+
+.aim-reticle.is-too-far .aim-reticle-dot {
+  background: #fbbf24;
+  transform: scale(1.15);
+}
+
+.aim-reticle.is-ready .aim-reticle-ring {
+  border-width: 2.2px;
+  border-color: #34d399;
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.72), inset 0 0 6px rgba(253, 224, 71, 0.4);
+  animation: aimReadyPulse 0.9s ease-in-out infinite;
+}
+
+.aim-reticle.is-ready .aim-reticle-dot {
+  background: #fef08a;
+  transform: scale(1.3);
+  box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.95), 0 0 12px rgba(253, 224, 71, 0.95);
+}
+
+@keyframes aimReadyPulse {
+  0%, 100% { transform: scale(1.12); opacity: 0.92; }
+  50% { transform: scale(1.32); opacity: 1.0; }
+}
+
+.aim-reticle-tag {
+  position: absolute;
+  top: 28px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(18, 12, 8, 0.82);
+  border: 1px solid rgba(255, 220, 150, 0.42);
+  color: #fef3c7;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+}
+
+.aim-reticle.is-ready .aim-reticle-tag {
+  border-color: rgba(52, 211, 153, 0.78);
+  color: #6ee7b7;
+}
+
+.aim-reticle.is-too-far .aim-reticle-tag {
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}

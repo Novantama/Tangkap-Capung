@@ -162,7 +162,7 @@ export class CameraPhotoController {
           Math.sin(aimYaw - this.targetYaw),
           Math.cos(aimYaw - this.targetYaw),
         );
-        const lockTrackAlpha = 1 - Math.exp(-11 * dt);
+        const lockTrackAlpha = 1 - Math.exp(-15 * dt);
         this.targetYaw += targetYawDiff * lockTrackAlpha;
 
         const lookDy = lockedTargetPos.y - (p.y + 1.28);
@@ -170,7 +170,7 @@ export class CameraPhotoController {
         const aimPitch = THREE.MathUtils.clamp(-Math.atan2(lookDy, horiz), MIN_PITCH, MAX_PITCH);
         this.targetPitch = THREE.MathUtils.lerp(this.targetPitch, aimPitch, lockTrackAlpha);
 
-        const dampLock = 1 - Math.exp(-12 * dt);
+        const dampLock = 1 - Math.exp(-16 * dt);
         const yawDiff = Math.atan2(
           Math.sin(this.targetYaw - this.cameraYaw),
           Math.cos(this.targetYaw - this.cameraYaw),
@@ -248,8 +248,10 @@ export class CameraPhotoController {
       post.setDofTarget(true, 3.0);
     } else {
       isManualSphericalLook = true;
+      const isTouch = document.body.classList.contains('is-touch');
       const backingStraightUp = moveZ > 0.55 && Math.abs(moveX) < 0.25;
-      if (this.manualLookTimer <= 0 && player.speed > 0.25 && !backingStraightUp) {
+      // Only auto-recenter behind the boy on touch devices; desktop gets free 360° cursor aim!
+      if (isTouch && this.manualLookTimer <= 0 && player.speed > 0.25 && !backingStraightUp) {
         const behindYaw = player.getFacingAngle() + Math.PI;
         const behindDiff = Math.atan2(
           Math.sin(behindYaw - this.targetYaw),
@@ -259,29 +261,32 @@ export class CameraPhotoController {
         this.targetPitch = THREE.MathUtils.lerp(this.targetPitch, 0.06, 1 - Math.exp(-0.65 * dt));
       }
 
-      const dampChase = 1 - Math.exp(-9.5 * dt);
-      const yawDiff = Math.atan2(
-        Math.sin(this.targetYaw - this.cameraYaw),
-        Math.cos(this.targetYaw - this.cameraYaw),
-      );
+      const dampChase = 1 - Math.exp(-11.5 * dt);
+      const yawDiff = this.targetYaw - this.cameraYaw;
       this.cameraYaw += yawDiff * dampChase;
       this.cameraPitch = THREE.MathUtils.lerp(this.cameraPitch, this.targetPitch, dampChase);
 
       const crouchOffset = player.stance === 'crouch' ? -0.42 : 0;
-      const dist = (player.stance === 'crouch' ? 3.5 : 4.2) + portraitFactor * 0.65;
+      const dist = (player.stance === 'crouch' ? 3.4 : 4.0) + portraitFactor * 0.65;
       const cosP = Math.cos(this.cameraPitch);
       const sinP = Math.sin(this.cameraPitch);
       const horizFwdX = -Math.sin(this.cameraYaw);
       const horizFwdZ = -Math.cos(this.cameraYaw);
+      const rightX = Math.cos(this.cameraYaw);
+      const rightZ = -Math.sin(this.cameraYaw);
       const lookDirX = horizFwdX * cosP;
       const lookDirY = -sinP;
       const lookDirZ = horizFwdZ * cosP;
 
-      const pivotY = p.y + 1.32 + crouchOffset;
+      // Subtle right-shoulder offset so center (50%, 50%) aim dot sits in open space right in front of the boy!
+      const rightOffset = 0.38;
+      const pivotX = p.x + rightX * rightOffset;
+      const pivotY = p.y + 1.36 + crouchOffset;
+      const pivotZ = p.z + rightZ * rightOffset;
       this.desiredCamPos.set(
-        p.x - lookDirX * dist,
+        pivotX - lookDirX * dist,
         pivotY - lookDirY * dist,
-        p.z - lookDirZ * dist,
+        pivotZ - lookDirZ * dist,
       );
       const minCamY = env.getWalkableHeight(this.desiredCamPos.x, this.desiredCamPos.z) + 0.38;
       if (this.desiredCamPos.y < minCamY) this.desiredCamPos.y = minCamY;

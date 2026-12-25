@@ -87,6 +87,8 @@ const elDbgBugs = getRequiredEl('dbg-bugs');
 const elFocusWrap = getRequiredEl('focus-ring-wrap');
 const elFocusInner = getRequiredEl<HTMLElement>('focus-ring-inner');
 const elFocusLabel = getRequiredEl('focus-ring-label');
+const elAimReticle = getOptionalEl('aim-reticle');
+const elAimReticleTag = getOptionalEl('aim-reticle-tag');
 
 // Pause modal settings inputs
 const optBgm = getRequiredEl<HTMLInputElement>('opt-bgm');
@@ -328,18 +330,52 @@ function toHexCss(colorNum: number): string {
 function makeDragonflySvgBadge(sp: SpeciesDefinition, locked: boolean): string {
   const body = locked ? '#6b5b4a' : toHexCss(sp.bodyColor);
   const accent = locked ? '#8b7a68' : toHexCss(sp.accentColor);
-  const wing = locked ? 'rgba(139,122,104,0.38)' : toHexCss(sp.wingColor);
-  const stroke = locked ? '#574a3b' : '#1f160c';
+  const wing = locked ? 'rgba(139,122,104,0.30)' : toHexCss(sp.wingColor);
+  const stroke = locked ? '#524638' : '#181410';
+  const vein = locked ? 'rgba(82,70,56,0.45)' : 'rgba(24,20,16,0.58)';
+  const eyeFill = locked ? '#4a3f34' : '#1b1d24';
   return `
-    <svg class="species-svg-icon ${locked ? 'is-locked' : ''}" viewBox="0 0 64 40" width="44" height="28" aria-hidden="true">
-      <ellipse cx="22" cy="14" rx="16" ry="5" transform="rotate(-14 22 14)" fill="${wing}" stroke="${stroke}" stroke-width="1.2" opacity="0.88" />
-      <ellipse cx="42" cy="14" rx="16" ry="5" transform="rotate(14 42 14)" fill="${wing}" stroke="${stroke}" stroke-width="1.2" opacity="0.88" />
-      <ellipse cx="24" cy="22" rx="13" ry="4" transform="rotate(-4 24 22)" fill="${wing}" stroke="${stroke}" stroke-width="1.1" opacity="0.78" />
-      <ellipse cx="40" cy="22" rx="13" ry="4" transform="rotate(4 40 22)" fill="${wing}" stroke="${stroke}" stroke-width="1.1" opacity="0.78" />
-      <rect x="30.2" y="13" width="3.6" height="24" rx="1.8" fill="${body}" stroke="${stroke}" stroke-width="0.8" />
-      <ellipse cx="32" cy="14" rx="3.4" ry="4.5" fill="${accent}" stroke="${stroke}" stroke-width="0.9" />
-      <circle cx="30" cy="9.2" r="2.1" fill="${stroke}" />
-      <circle cx="34" cy="9.2" r="2.1" fill="${stroke}" />
+    <svg class="species-svg-icon ${locked ? 'is-locked' : ''}" viewBox="0 0 120 68" width="52" height="30" aria-hidden="true">
+      <!-- Forewings (slender, costal nodus & pterostigma) -->
+      <path d="M56,22 C44,12 19,10 6,17 C2,19 3,25 10,27 C24,30 42,27 56,25 Z" fill="${wing}" fill-opacity="0.72" stroke="${stroke}" stroke-width="1.2"/>
+      <path d="M64,22 C76,12 101,10 114,17 C118,19 117,25 110,27 C96,30 78,27 64,25 Z" fill="${wing}" fill-opacity="0.72" stroke="${stroke}" stroke-width="1.2"/>
+      <!-- Hindwings (broader anal loop) -->
+      <path d="M56,26 C42,25 19,28 10,36 C8,38 12,43 22,42 C38,41 50,35 56,30 Z" fill="${wing}" fill-opacity="0.65" stroke="${stroke}" stroke-width="1.1"/>
+      <path d="M64,26 C78,25 101,28 110,36 C112,38 108,43 98,42 C82,41 70,35 64,30 Z" fill="${wing}" fill-opacity="0.65" stroke="${stroke}" stroke-width="1.1"/>
+      <!-- Crisp polygonal venation lines -->
+      <g stroke="${vein}" stroke-width="0.65" fill="none">
+        <path d="M55,22 L9,19 M44,16 L38,26 M32,14 L27,27 M21,15 L18,26 M52,26 L14,35 M40,29 L33,40 M28,31 L22,41"/>
+        <path d="M65,22 L111,19 M76,16 L82,26 M88,14 L93,27 M99,15 L102,26 M68,26 L106,35 M80,29 L87,40 M92,31 L98,41"/>
+      </g>
+      <!-- Pterostigma wingtip cells -->
+      <rect x="13" y="14.5" width="7" height="2.4" rx="1" transform="rotate(-8 16.5 15.7)" fill="${locked ? '#574a3b' : '#5c3312'}" opacity="0.9"/>
+      <rect x="100" y="14.5" width="7" height="2.4" rx="1" transform="rotate(8 103.5 15.7)" fill="${locked ? '#574a3b' : '#5c3312'}" opacity="0.9"/>
+      <!-- 6 slender raptorial legs tucked forward -->
+      <g stroke="${stroke}" stroke-width="1.0" fill="none" stroke-linecap="round">
+        <path d="M56,21 L49,17 L47,12 M56,24 L46,24 L43,21 M56,27 L48,31 L46,36"/>
+        <path d="M64,21 L71,17 L73,12 M64,24 L74,24 L77,21 M64,27 L72,31 L74,36"/>
+      </g>
+      <!-- 10-segment tapered abdomen + terminal cerci claspers -->
+      <path d="M57.6,29 L62.4,29 L61.7,59 L60,62.5 L58.3,59 Z" fill="${body}" stroke="${stroke}" stroke-width="0.9"/>
+      <g stroke="${stroke}" stroke-width="0.7" opacity="0.72">
+        <line x1="57.7" y1="33" x2="62.3" y2="33"/>
+        <line x1="57.8" y1="37" x2="62.2" y2="37"/>
+        <line x1="57.9" y1="41" x2="62.1" y2="41"/>
+        <line x1="58.0" y1="45" x2="62.0" y2="45"/>
+        <line x1="58.1" y1="49" x2="61.9" y2="49"/>
+        <line x1="58.2" y1="53" x2="61.8" y2="53"/>
+        <line x1="58.3" y1="57" x2="61.7" y2="57"/>
+      </g>
+      <path d="M59,61 L57.2,65.5 M61,61 L62.8,65.5" stroke="${stroke}" stroke-width="1.0" stroke-linecap="round"/>
+      <!-- Muscular synthorax & prothorax -->
+      <ellipse cx="60" cy="23.5" rx="4.4" ry="6.2" fill="${accent}" stroke="${stroke}" stroke-width="1.0"/>
+      <path d="M57.5,20 L60,23 L62.5,20" stroke="${stroke}" stroke-width="0.7" fill="none" opacity="0.55"/>
+      <!-- Wrap-around compound eyes & labrum -->
+      <ellipse cx="60" cy="14.5" rx="3.2" ry="2.2" fill="${accent}" stroke="${stroke}" stroke-width="0.8"/>
+      <ellipse cx="57.5" cy="15.0" rx="2.9" ry="3.3" fill="${eyeFill}" stroke="${stroke}" stroke-width="0.8"/>
+      <ellipse cx="62.5" cy="15.0" rx="2.9" ry="3.3" fill="${eyeFill}" stroke="${stroke}" stroke-width="0.8"/>
+      <circle cx="56.8" cy="13.8" r="0.9" fill="#fff" opacity="0.5"/>
+      <circle cx="63.2" cy="13.8" r="0.9" fill="#fff" opacity="0.5"/>
     </svg>
   `.trim();
 }
@@ -587,6 +623,26 @@ function renderHud(snap: HudSnapshot): void {
     snap.nearTree || snap.sapCharges === 0 || (snap.nearPasarKios && snap.pasarSnackReady),
   );
 
+  // Persistent Center Aim Dot (visible in front of the boy when NOT holding focus ring)
+  if (elAimReticle && elAimReticleTag) {
+    const showDot = !snap.focusActive && !photoModeActive;
+    elAimReticle.classList.toggle('hidden', !showDot);
+    elAimReticle.classList.toggle('is-ready', showDot && snap.aimTargetStatus === 'locked');
+    elAimReticle.classList.toggle('is-too-far', showDot && snap.aimTargetStatus === 'too_far');
+    if (showDot && snap.aimTargetStatus === 'locked' && snap.aimTargetName) {
+      elAimReticleTag.classList.remove('hidden');
+      elAimReticleTag.textContent = `🎯 ${snap.aimTargetName} • Tahan Klik!`;
+    } else if (showDot && snap.aimTargetStatus === 'too_far' && snap.aimTargetName) {
+      const distStr = Number.isFinite(snap.aimTargetDistance)
+        ? ` (${snap.aimTargetDistance.toFixed(1)}m)`
+        : '';
+      elAimReticleTag.classList.remove('hidden');
+      elAimReticleTag.textContent = `${snap.aimTargetName} • Dekati${distStr}`;
+    } else {
+      elAimReticleTag.classList.add('hidden');
+    }
+  }
+
   if (snap.focusActive) {
     elFocusWrap.classList.remove('hidden');
     const scale = Math.max(0.28, 1.35 - snap.focusProgress * 1.0);
@@ -594,14 +650,20 @@ function renderHud(snap: HudSnapshot): void {
     elFocusWrap.classList.toggle('locked', snap.aimTargetStatus === 'locked');
     elFocusWrap.classList.toggle('too-far', snap.aimTargetStatus === 'too_far');
     elFocusWrap.classList.toggle('sweet', snap.focusInSweetSpot);
-    if (snap.aimTargetStatus === 'locked' && snap.focusInSweetSpot) {
-      elFocusLabel.textContent = '✨ LEPAS! (Sempurna 2x & Getah Utuh)';
-    } else if (snap.aimTargetStatus === 'locked') {
-      elFocusLabel.textContent = `🎯 Terkunci: ${snap.aimTargetName ?? 'Capung'} — tunggu emas!`;
+    if (snap.isTargetLockedHold && snap.focusInSweetSpot) {
+      elFocusLabel.textContent = '✨ TERKUNCI! LEPAS SEKARANG (Sempurna 2x)';
+    } else if (snap.isTargetLockedHold) {
+      const distStr = Number.isFinite(snap.aimTargetDistance)
+        ? ` • ${snap.aimTargetDistance.toFixed(1)}m`
+        : '';
+      elFocusLabel.textContent =
+        snap.aimTargetDistance > 3.65
+          ? `⚠️ Hampir lepas — maju ikuti ${snap.aimTargetName ?? 'capung'}!${distStr}`
+          : `🔒 Terkunci: ${snap.aimTargetName ?? 'Capung'}${distStr} — tunggu emas!`;
     } else if (snap.aimTargetStatus === 'too_far') {
       elFocusLabel.textContent = `${snap.aimTargetName ?? 'Capung'} terlalu jauh — dekati pelan!`;
     } else {
-      elFocusLabel.textContent = 'Arahkan titik tengah ke capung!';
+      elFocusLabel.textContent = 'Putar 360° arahkan titik tengah ke capung!';
     }
   } else {
     elFocusWrap.classList.add('hidden');

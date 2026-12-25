@@ -83,7 +83,6 @@ export class GameEngine {
   private lastSceneTris = 0;
   private statsAccum = 1.0;
   private hudEmitAccum = 0;
-  private aimLockBreakTimer = 0;
   private lastAimResult: AimTargetResult = {
     status: 'none',
     species: null,
@@ -370,6 +369,23 @@ export class GameEngine {
       }),
       applyLookDelta: (dyaw: number, dpitch: number) =>
         this.cameraCtrl.applyLookDelta(dyaw, dpitch),
+      getAimAndLockState: () => ({
+        aimStatus: this.lastAimResult.status,
+        aimTargetName: this.lastAimResult.species?.name ?? null,
+        aimDist: Number.isFinite(this.lastAimResult.distance)
+          ? +this.lastAimResult.distance.toFixed(2)
+          : -1,
+        lockedTargetIndex: this.session.lockedTargetIndex,
+        focusActive: this.session.focusActive,
+        cameraYaw: +this.cameraCtrl.cameraYaw.toFixed(4),
+        cameraPitch: +this.cameraCtrl.cameraPitch.toFixed(4),
+        targetYaw: +this.cameraCtrl.targetYaw.toFixed(4),
+        targetPitch: +this.cameraCtrl.targetPitch.toFixed(4),
+      }),
+      moveDragonfly: (index: number, x: number, y: number, z: number) =>
+        this.world.dragonflies.moveDragonflyDebug(index, x, y, z),
+      getFirstActiveDragonflyIndex: () =>
+        this.world.dragonflies.getFirstActiveDragonflyIndex(),
     };
   }
 
@@ -425,11 +441,21 @@ export class GameEngine {
     return next;
   }
 
+  private syncGameplayLookActive(): void {
+    this.input.setGameplayLookActive(
+      this.mode === 'playing' &&
+        !this.paused &&
+        !this.session.dayEnded &&
+        !this.cameraCtrl.portraitCam,
+    );
+  }
+
   public start(): void {
     this.audio.init();
     this.mode = 'playing';
     this.paused = false;
     this.resetRoundState();
+    this.syncGameplayLookActive();
     this.lastFrameTime = performance.now();
     this.emitHud();
     if (!this.rafId) this.rafId = requestAnimationFrame(this.loop);
@@ -439,8 +465,11 @@ export class GameEngine {
     this.mode = 'menu';
     this.paused = false;
     this.session.focusActive = false;
+    this.session.lockedTargetIndex = -1;
+    this.session.lockBrokenThisHold = false;
     this.cameraCtrl.reset();
     this.audio.setFocusMuffle(false);
+    this.syncGameplayLookActive();
     this.emitHud();
   }
 
@@ -448,6 +477,7 @@ export class GameEngine {
     this.mode = 'playing';
     this.paused = false;
     this.resetRoundState();
+    this.syncGameplayLookActive();
     this.lastFrameTime = performance.now();
     this.emitHud();
     if (!this.rafId) this.rafId = requestAnimationFrame(this.loop);
@@ -462,7 +492,6 @@ export class GameEngine {
     this.player.applyModifiers(this.session.getPlayerModifiers());
     this.player.refillSapFull();
     this.player.setFocusMode(false);
-    this.aimLockBreakTimer = 0;
     this.lastAimResult = {
       status: 'none',
       species: null,
@@ -477,11 +506,13 @@ export class GameEngine {
   public setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) this.audio.setFocusMuffle(false);
+    this.syncGameplayLookActive();
     if (!paused) this.lastFrameTime = performance.now();
   }
 
   public togglePortraitCamera(): boolean {
     const active = this.cameraCtrl.togglePortrait();
+    this.syncGameplayLookActive();
     this.emitHud();
     return active;
   }
@@ -585,37 +616,74 @@ export class GameEngine {
       }
     }
 
-    if (this.aimLockBreakTimer > 0) {
-      this.aimLockBreakTimer = Math.max(0, this.aimLockBreakTimer - dt);
-    }
-    const steerMag = Math.hypot(inputState.cameraYawDelta, inputState.cameraPitchDelta);
-    if (this.session.focusActive && steerMag > 0.011) {
-      this.aimLockBreakTimer = 0.25;
-    }
-
     const maxReach = this.session.getAimReachMeters(this.player.sapCharges);
-    const reticleRadiusPx = window.innerWidth <= 640 ? 38 : 46;
-    const preferredIndex =
-      this.session.focusActive &&
-      this.aimLockBreakTimer <= 0 &&
-      this.lastAimResult.status === 'locked'
-        ? this.lastAimResult.instanceIndex
-        : -1;
-    this.lastAimResult = this.world.dragonflies.evaluateReticleTarget(
-      this.camera,
-      this.player.position,
-      maxReach,
-      0.5,
-      0.5,
-      reticleRadiusPx,
-      preferredIndex,
-    );
+    const reticleRadiusPx = window.innerWidth <= 640 ? 44 : 54;
+
+    let aimedTargetPos: THREE.Vector3 | null = null;
+    if (this.session.lockedTargetIndex >= 0 && inputState.catchHeld) {
+      // Sticky lock-on: NEVER breaks from mouse jitter; only breaks when dead or out of reach!
+      const lockStatus = this.world.dragonflies.checkLockedTarget(
+        this.session.lockedTargetIndex,
+        this.player.position,
+        maxReach,
+      );
+      if (!lockStatus.alive) {
+        this.session.lockedTargetIndex = -1;
+        this.session.focusActive = false;
+        this.session.focusInSweetSpot = false;
+        this.lastAimResult = this.world.dragonflies.evaluateReticleTarget(
+          this.camera,
+          this.player.position,
+          maxReach,
+          0.5,
+          0.5,
+          reticleRadiusPx,
+          -1,
+        );
+      } else if (!lockStatus.inRange) {
+        this.session.lockedTargetIndex = -1;
+        this.session.lockBrokenThisHold = true;
+        this.session.focusActive = false;
+        this.session.focusInSweetSpot = false;
+        this.audio.playLockBreak();
+        this.callbacks.onToast('💨 Terlepas! Capung terbang terlalu jauh dari jangkauan lidi!', 'warn');
+        this.lastAimResult = {
+          status: 'none',
+          species: null,
+          distance: Infinity,
+          instanceIndex: -1,
+          position: null,
+        };
+      } else {
+        this.session.focusActive = true;
+        aimedTargetPos = lockStatus.position;
+        this.lastAimResult = {
+          status: 'locked',
+          species: lockStatus.species,
+          distance: lockStatus.distance,
+          instanceIndex: this.session.lockedTargetIndex,
+          position: lockStatus.position,
+          isGolden: lockStatus.isGolden,
+        };
+      }
+    } else {
+      this.lastAimResult = this.world.dragonflies.evaluateReticleTarget(
+        this.camera,
+        this.player.position,
+        maxReach,
+        0.5,
+        0.5,
+        reticleRadiusPx,
+        -1,
+      );
+    }
 
     this.session.handleFocusAndSwingInput(
       dt,
       inputState,
       this.player,
       nearTree,
+      nearPasarKios,
       this.audio,
       this.callbacks.onToast,
       this.lastAimResult.instanceIndex,
@@ -624,12 +692,9 @@ export class GameEngine {
     this.player.setFocusMode(this.session.focusActive);
     this.audio.setFocusMuffle(this.session.focusActive);
 
-    const aimedTargetPos =
-      this.session.focusActive &&
-      this.aimLockBreakTimer <= 0 &&
-      this.lastAimResult.status === 'locked'
-        ? this.lastAimResult.position
-        : null;
+    if (this.session.lockedTargetIndex >= 0 && this.lastAimResult.status === 'locked') {
+      aimedTargetPos = this.lastAimResult.position;
+    }
 
     const nearestInfo = this.world.dragonflies.getClosestDragonflyInfo(
       this.player.position,
@@ -656,7 +721,7 @@ export class GameEngine {
             ? this.world.dragonflies.catchTargetByIndex(
                 this.session.lockedTargetIndexAtRelease,
                 this.player.position,
-                maxReach,
+                maxReach + 0.85,
               )
             : null;
         if (hit) {
@@ -672,7 +737,7 @@ export class GameEngine {
           );
         } else {
           this.world.dragonflies.startleNearby(tip, 2.8, () => this.audio.playStartle());
-          this.callbacks.onToast('Meleset! Arahkan titik bidik tengah tepat ke capung.', 'warn');
+          this.callbacks.onToast('Gagal dapat! Capung sudah di luar jangkauan lidi.', 'warn');
         }
       } else {
         const faceYaw = this.player.getFacingAngle();
@@ -742,6 +807,7 @@ export class GameEngine {
     if (dayProgress >= 1 && !this.session.dayEnded) {
       this.session.markDayEnded();
       this.audio.setFocusMuffle(false);
+      this.syncGameplayLookActive();
       this.emitHud();
       this.callbacks.onDayEnd(this.buildSnapshot());
     }
@@ -870,6 +936,10 @@ export class GameEngine {
       aimTargetName: this.lastAimResult.isGolden
         ? `✨ ${this.lastAimResult.species?.name ?? 'Capung'} EMAS`
         : (this.lastAimResult.species?.name ?? null),
+      aimTargetDistance: Number.isFinite(this.lastAimResult.distance)
+        ? this.lastAimResult.distance
+        : Infinity,
+      isTargetLockedHold: this.session.lockedTargetIndex >= 0,
       windActive: this.world.windActive,
       portraitCam: this.cameraCtrl.portraitCam,
       quality: this.quality,

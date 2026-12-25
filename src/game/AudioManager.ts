@@ -818,4 +818,49 @@ export class AudioManager {
       // Ignore
     }
   }
+
+  public playLockOn(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      [880, 1318.5].forEach((f, i) => {
+        if (!this.ctx || !this.sfxGain) return;
+        const start = now + i * 0.032;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.11, start + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.09);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(start);
+        osc.stop(start + 0.1);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  public playLockBreak(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.14);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.10, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } catch {
+      // Ignore
+    }
+  }
 }
