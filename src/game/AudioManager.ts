@@ -198,6 +198,17 @@ export class AudioManager {
     this.ambienceLowpass.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, active ? 0.14 : 0.18);
   }
 
+  public silenceProximityBuzz(softenAmbience = false): void {
+    if (!this.initialized || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.buzzGain) {
+      this.buzzGain.gain.setTargetAtTime(0.0001, now, 0.06);
+    }
+    if (softenAmbience && this.cicadaGain) {
+      this.cicadaGain.gain.setTargetAtTime(0.003, now, 0.2);
+    }
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }

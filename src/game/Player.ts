@@ -386,8 +386,9 @@ export class Player {
     this.lungeCooldown = 0;
   }
 
-  public triggerSwing(): boolean {
-    if (this.swingTimer > 0 || this.dipTimer > 0) return false;
+  public triggerSwing(forceRestart = false): boolean {
+    if (this.dipTimer > 0) return false;
+    if (this.swingTimer > 0 && !forceRestart) return false;
     this.swingTimer = this.swingDuration;
     this.swingHitWindowFired = false;
     return true;

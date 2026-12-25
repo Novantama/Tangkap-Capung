@@ -331,13 +331,15 @@ export class WorldController {
       this.env.water.triggerRipple(player.position.x, player.position.z, elapsedTime, 0.85);
     }
 
-    for (const b of this.env.bushes) {
-      if (
-        Math.hypot(player.position.x - b.x, player.position.z - b.z) < b.radius + 0.35 &&
-        player.tryBushSnag()
-      ) {
-        audio.playBushSnag();
-        callbacks.onToast('Aduh! Lidi tersangkut semak, getah berkurang!', 'warn');
+    if (!feverActive) {
+      for (const b of this.env.bushes) {
+        if (
+          Math.hypot(player.position.x - b.x, player.position.z - b.z) < b.radius + 0.35 &&
+          player.tryBushSnag()
+        ) {
+          audio.playBushSnag();
+          callbacks.onToast('Aduh! Lidi tersangkut semak, getah berkurang!', 'warn');
+        }
       }
     }
 

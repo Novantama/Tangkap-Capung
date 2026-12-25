@@ -704,12 +704,18 @@ function setPhotoModeUI(active: boolean): void {
   }
 }
 
-function toggleBook(force?: boolean): void {
+function toggleBook(force?: boolean, preserveSearch = false): void {
+  const wasOpen = bookOpen;
   const next = force !== undefined ? force : !bookOpen;
   bookOpen = next;
   if (bookOpen) {
     if (pauseOpen) togglePause(false);
     if (shopOpen) toggleShop(false);
+    if (!wasOpen && !preserveSearch) {
+      bookSearch = '';
+      const searchInput = getOptionalEl<HTMLInputElement>('book-search');
+      if (searchInput) searchInput.value = '';
+    }
   }
   bookModal.classList.toggle('hidden', !bookOpen);
   if (startScreen.classList.contains('hidden') && endScreen.classList.contains('hidden')) {
@@ -978,7 +984,7 @@ getOptionalEl('catch-popup-book')?.addEventListener('click', () => {
   bookSearch = lastCaughtSpeciesName;
   const searchInput = getOptionalEl<HTMLInputElement>('book-search');
   if (searchInput) searchInput.value = lastCaughtSpeciesName;
-  toggleBook(true);
+  toggleBook(true, true);
 });
 
 document.querySelectorAll('.book-tab').forEach((btn) => {
@@ -1018,6 +1024,7 @@ getOptionalEl('btn-pause-close')?.addEventListener('click', () => togglePause(fa
 getOptionalEl('btn-pause-resume')?.addEventListener('click', () => togglePause(false));
 
 getOptionalEl('btn-pause-restart')?.addEventListener('click', () => {
+  hideCatchPopup();
   togglePause(false);
   setPhotoModeUI(false);
   scheduleHintFade();
@@ -1025,6 +1032,7 @@ getOptionalEl('btn-pause-restart')?.addEventListener('click', () => {
 });
 
 getOptionalEl('btn-pause-menu')?.addEventListener('click', () => {
+  hideCatchPopup();
   pauseOpen = false;
   bookOpen = false;
   shopOpen = false;
@@ -1099,6 +1107,7 @@ getOptionalEl('btn-end-book')?.addEventListener('click', () => {
   toggleBook(true);
 });
 getOptionalEl('btn-restart')?.addEventListener('click', () => {
+  hideCatchPopup();
   endScreen.classList.add('hidden');
   bookModal.classList.add('hidden');
   shopModal?.classList.add('hidden');

@@ -397,7 +397,7 @@ export class SessionController {
     inputState: InputState,
     player: Player,
     nearTree: boolean,
-    nearPasarKios: boolean,
+    _nearPasarKios: boolean,
     audio: AudioManager,
     onToast: (text: string, variant?: 'normal' | 'rainbow' | 'warn') => void,
     currentAimTargetIndex = -1,
@@ -410,7 +410,7 @@ export class SessionController {
       }
     }
 
-    if (inputState.catchHeld && player.sapCharges > 0 && !nearTree && !nearPasarKios) {
+    if (inputState.catchHeld && player.sapCharges > 0 && !player.isDipping()) {
       if (!this.lockBrokenThisHold) {
         if (this.lockedTargetIndex < 0 && currentAimLocked && currentAimTargetIndex >= 0) {
           // Instant sticky lock-on the moment mouse/catch button is held on an aimed dragonfly!
@@ -456,7 +456,7 @@ export class SessionController {
         this.focusActive = false;
         this.focusInSweetSpot = false;
         this.holdDuration = 0;
-        if (player.triggerSwing()) audio.playSwing();
+        if (player.triggerSwing(true)) audio.playSwing();
       } else if (this.focusActive) {
         this.pendingFocusStrike = true;
         this.lockedTargetIndexAtRelease = currentAimLocked ? currentAimTargetIndex : -1;
@@ -464,12 +464,14 @@ export class SessionController {
         this.focusActive = false;
         this.focusInSweetSpot = false;
         this.holdDuration = 0;
-        if (player.triggerSwing()) audio.playSwing();
+        if (player.triggerSwing(true)) audio.playSwing();
       } else {
-        this.pendingFocusStrike = false;
-        this.lockedTargetIndexAtRelease = -1;
-        this.pendingPerfectCatch = false;
         this.holdDuration = 0;
+        if (!(this.pendingFocusStrike && player.isSwinging())) {
+          this.pendingFocusStrike = false;
+          this.lockedTargetIndexAtRelease = -1;
+          this.pendingPerfectCatch = false;
+        }
         if (player.sapCharges <= 0 && !nearTree) {
           onToast(
             document.body.classList.contains('is-touch')
@@ -477,18 +479,20 @@ export class SessionController {
               : 'Getah habis! Oles lagi di Pohon Nangka [E]',
             'warn',
           );
-        } else if (player.triggerSwing()) {
+        } else if (!this.pendingFocusStrike && player.triggerSwing()) {
           audio.playSwing();
         }
       }
     } else if (inputState.catchPressed && !inputState.catchHeld) {
-      this.pendingFocusStrike = false;
-      this.lockedTargetIndexAtRelease = -1;
-      this.pendingPerfectCatch = false;
-      if (player.sapCharges <= 0 && !nearTree) {
-        onToast('Getah habis! Oles lagi di Pohon Nangka [E]', 'warn');
-      } else if (player.triggerSwing()) {
-        audio.playSwing();
+      if (!(this.pendingFocusStrike && player.isSwinging())) {
+        this.pendingFocusStrike = false;
+        this.lockedTargetIndexAtRelease = -1;
+        this.pendingPerfectCatch = false;
+        if (player.sapCharges <= 0 && !nearTree) {
+          onToast('Getah habis! Oles lagi di Pohon Nangka [E]', 'warn');
+        } else if (player.triggerSwing()) {
+          audio.playSwing();
+        }
       }
     }
   }

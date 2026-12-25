@@ -137,7 +137,7 @@ export class GameEngine {
     this.input.onDeviceChange = callbacks.onDeviceChange;
     this.cameraCtrl.reduceShake = Boolean(saved.reduceShake);
     this.input.onTogglePortraitCam = () => {
-      if (this.mode !== 'playing') return;
+      if (this.mode !== 'playing' || this.paused || this.session.dayEnded) return;
       this.callbacks.onTogglePortrait?.(this.togglePortraitCamera());
     };
 
@@ -294,6 +294,7 @@ export class GameEngine {
       triggerMagribEnd: () => {
         this.session.triggerMagribEnd();
         this.audio.setFocusMuffle(false);
+        this.audio.silenceProximityBuzz(true);
         this.syncGameplayLookActive();
         this.emitHud();
         this.callbacks.onDayEnd(this.buildSnapshot());
@@ -388,6 +389,20 @@ export class GameEngine {
         this.world.dragonflies.moveDragonflyDebug(index, x, y, z),
       getFirstActiveDragonflyIndex: () =>
         this.world.dragonflies.getFirstActiveDragonflyIndex(),
+      getBugAuditState: () => ({
+        sapCharges: this.player.sapCharges,
+        maxSapCharges: this.player.maxSapCharges,
+        feverActive: this.session.feverActive,
+        focusActive: this.session.focusActive,
+        pendingFocusStrike: this.session.pendingFocusStrike,
+        isSwinging: this.player.isSwinging(),
+        portraitCam: this.cameraCtrl.portraitCam,
+        paused: this.paused,
+        dayEnded: this.session.dayEnded,
+        nearTree: this.world.env.isNearTree(this.player.position.x, this.player.position.z),
+        nearPasarKios: this.world.env.isNearPasarKios(this.player.position.x, this.player.position.z),
+        firstBush: this.world.env.bushes[0] ? { ...this.world.env.bushes[0] } : null,
+      }),
     };
   }
 
@@ -471,6 +486,7 @@ export class GameEngine {
     this.session.lockBrokenThisHold = false;
     this.cameraCtrl.reset();
     this.audio.setFocusMuffle(false);
+    this.audio.silenceProximityBuzz(true);
     this.syncGameplayLookActive();
     this.emitHud();
   }
@@ -507,7 +523,10 @@ export class GameEngine {
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
-    if (paused) this.audio.setFocusMuffle(false);
+    if (paused) {
+      this.audio.setFocusMuffle(false);
+      this.audio.silenceProximityBuzz(true);
+    }
     this.syncGameplayLookActive();
     if (!paused) this.lastFrameTime = performance.now();
   }
@@ -809,6 +828,7 @@ export class GameEngine {
     if (dayProgress >= 1 && !this.session.dayEnded) {
       this.session.markDayEnded();
       this.audio.setFocusMuffle(false);
+      this.audio.silenceProximityBuzz(true);
       this.syncGameplayLookActive();
       this.emitHud();
       this.callbacks.onDayEnd(this.buildSnapshot());

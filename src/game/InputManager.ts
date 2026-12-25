@@ -54,6 +54,7 @@ export class InputManager {
   // Mouse drag & unrestricted 360° desktop free-look / pointer lock
   private gameplayLookActive = false;
   private programmaticPointerUnlock = false;
+  private lastPointerUnlockPauseAt = 0;
   private isDraggingCamera = false;
   private isAimDragging = false;
   private lastPointerX = 0;
@@ -101,13 +102,29 @@ export class InputManager {
     this.invertY = invert;
   }
 
+  public clearQueuedActions(): void {
+    this.keys.clear();
+    this.catchQueued = false;
+    this.catchHeld = false;
+    this.catchReleased = false;
+    this.dipQueued = false;
+    this.lungeQueued = false;
+    this.cameraYawDelta = 0;
+    this.cameraPitchDelta = 0;
+    this.isDraggingCamera = false;
+    this.isAimDragging = false;
+    this.freeCursorEdgePan = 0;
+    this.lastHoverX = null;
+    this.lastHoverY = null;
+    this.catchPointerId = null;
+    document.getElementById('touch-catch')?.classList.remove('is-held');
+  }
+
   public setGameplayLookActive(active: boolean): void {
     const isTouch = document.body.classList.contains('is-touch');
     this.gameplayLookActive = active;
     if (!active) {
-      this.freeCursorEdgePan = 0;
-      this.lastHoverX = null;
-      this.lastHoverY = null;
+      this.clearQueuedActions();
       if (document.pointerLockElement === this.canvas) {
         this.programmaticPointerUnlock = true;
         try {
@@ -148,17 +165,37 @@ export class InputManager {
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable),
+      );
+      if (isEditable) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          target?.blur();
+          this.onTogglePause?.();
+        }
+        return;
+      }
+
       const code = e.code;
-      this.keys.add(code);
+      if (this.gameplayLookActive) {
+        this.keys.add(code);
+      }
 
       if (code === 'Space' || code === 'KeyF') {
+        if (!this.gameplayLookActive) return;
         if (code === 'Space') e.preventDefault();
         if (!this.catchHeld) this.catchQueued = true;
         this.catchHeld = true;
       } else if (code === 'KeyE') {
-        this.dipQueued = true;
+        if (this.gameplayLookActive) this.dipQueued = true;
       } else if (code === 'KeyX' || code === 'KeyZ') {
-        this.lungeQueued = true;
+        if (this.gameplayLookActive) this.lungeQueued = true;
       } else if (code === 'KeyK') {
         this.onToggleShop?.();
       } else if (code === 'KeyB') {
@@ -167,6 +204,7 @@ export class InputManager {
         this.onTogglePortraitCam?.();
       } else if (code === 'Escape') {
         e.preventDefault();
+        if (performance.now() - this.lastPointerUnlockPauseAt < 220) return;
         this.onTogglePause?.();
       } else if (code === 'F3' || (code === 'KeyD' && e.shiftKey)) {
         e.preventDefault();
@@ -183,14 +221,7 @@ export class InputManager {
     });
 
     window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.catchHeld = false;
-      this.isDraggingCamera = false;
-      this.isAimDragging = false;
-      this.freeCursorEdgePan = 0;
-      this.lastHoverX = null;
-      this.lastHoverY = null;
-      this.catchPointerId = null;
+      this.clearQueuedActions();
     });
 
     document.addEventListener('pointerlockchange', () => {
@@ -200,6 +231,7 @@ export class InputManager {
         !this.programmaticPointerUnlock &&
         !document.body.classList.contains('is-touch')
       ) {
+        this.lastPointerUnlockPauseAt = performance.now();
         this.onTogglePause?.();
       }
     });
