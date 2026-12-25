@@ -499,6 +499,21 @@ function createCoconutClusterGeo(): THREE.BufferGeometry {
   return mergeGeometriesWithColors(parts);
 }
 
+export const BANANA_CLUMP_SPOTS: [number, number, number][] = [
+  [15.8, -3.6, 1.08],
+  [17.6, -1.2, 1.02],
+  [15.4, 1.8, 1.06],
+  [17.8, 4.4, 1.12],
+  [15.2, 6.8, 0.98],
+  [17.2, 9.6, 1.04],
+  [13.6, 11.4, 0.96],
+  [18.8, -6.4, 1.06],
+  [13.0, -17.8, 0.98],
+  [-13.2, -23.8, 1.02],
+  [-14.2, 15.6, 1.00],
+  [11.4, 14.2, 0.94],
+];
+
 /**
  * Builds true volumetric 3D Indonesian Banana Groves & 3D Coconut Palms
  * using heavily instanced meshes (6 total draw calls across the entire kampung!).
@@ -524,20 +539,7 @@ export function buildTropicalTrees3D(
   // =========================================================================
   // 1. TRUE 3D BANANA GROVES (Rumpun Pisang 3D — framing Kebun Timur & Kampung!)
   // =========================================================================
-  const bananaSpots: [number, number, number][] = [
-    [15.8, -3.6, 1.08],
-    [17.6, -1.2, 1.02],
-    [15.4, 1.8, 1.06],
-    [17.8, 4.4, 1.12],
-    [15.2, 6.8, 0.98],
-    [17.2, 9.6, 1.04],
-    [13.6, 11.4, 0.96],
-    [18.8, -6.4, 1.06],
-    [15.4, -15.6, 1.00],
-    [-16.4, -12.4, 0.96],
-    [-17.8, 13.4, 1.02],
-    [11.4, 14.2, 0.94],
-  ];
+  const bananaSpots = BANANA_CLUMP_SPOTS;
 
   const stemGeo = createBananaStemGeo();
   const stemMat = new THREE.MeshStandardMaterial({

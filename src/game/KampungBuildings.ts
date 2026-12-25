@@ -56,12 +56,14 @@ function buildCrossedPlantGeo(width: number, height: number, planes = 2): THREE.
 export class KampungBuildings {
   public readonly group = new THREE.Group();
   public readonly solidBoxes: SolidBox[] = [];
+  public readonly poleColliders: { x: number; z: number; radius: number }[] = [];
   public readonly porchFlowerPerches: THREE.Vector3[] = [];
-  public readonly clotheslinePos = new THREE.Vector3(8.4, 1.5, -9.2);
+  public readonly clotheslinePos = new THREE.Vector3(12.75, 1.35, -14.3);
 
   private readonly texLoader = new THREE.TextureLoader();
   private readonly porchLampMats: THREE.MeshStandardMaterial[] = [];
-  private readonly windowGlowMats: THREE.MeshStandardMaterial[] = [];
+  private readonly porchHaloMats: THREE.SpriteMaterial[] = [];
+  private readonly lampHaloTex: THREE.CanvasTexture;
   private readonly mushollaGlowMats: THREE.MeshStandardMaterial[] = [];
   private readonly warungLight: THREE.PointLight;
   private readonly swayMeshes: THREE.Object3D[] = [];
@@ -82,6 +84,20 @@ export class KampungBuildings {
 
   constructor(getHeight: (x: number, z: number) => number) {
     this.getHeight = getHeight;
+
+    // Soft warm radial halo texture for hanging porch bulbs & Pos Ronda lamp
+    const hc = document.createElement('canvas');
+    hc.width = 64;
+    hc.height = 64;
+    const hctx = hc.getContext('2d')!;
+    const hgrad = hctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    hgrad.addColorStop(0.0, 'rgba(255, 214, 120, 0.85)');
+    hgrad.addColorStop(0.35, 'rgba(255, 196, 92, 0.35)');
+    hgrad.addColorStop(1.0, 'rgba(255, 180, 70, 0.0)');
+    hctx.fillStyle = hgrad;
+    hctx.fillRect(0, 0, 64, 64);
+    this.lampHaloTex = new THREE.CanvasTexture(hc);
+    this.lampHaloTex.colorSpace = THREE.SRGBColorSpace;
 
     const loadTex = (rel: string, isColor: boolean, rx = 1, ry = 1) => {
       const t = this.texLoader.load(assetUrl(rel));
@@ -284,20 +300,12 @@ export class KampungBuildings {
     });
     const facadeMat = this.getFacadeMaterial(spec.facade, spec.id);
 
-    const winMat = new THREE.MeshStandardMaterial({
-      color: 0x453b2c,
-      emissive: 0xffb857,
-      emissiveIntensity: 0.10,
-      roughness: 0.22,
-      metalness: 0.42,
-    });
     const lampMat = new THREE.MeshStandardMaterial({
       color: 0xfff0c4,
       emissive: 0xffc759,
       emissiveIntensity: 0.08,
       roughness: 0.15,
     });
-    this.windowGlowMats.push(winMat);
     this.porchLampMats.push(lampMat);
 
     // River-stone foundation plinth
@@ -389,14 +397,7 @@ export class KampungBuildings {
       holder.add(col);
     });
 
-    // Glowing glass window panes that warm up at 17:30
-    [-w * 0.28, w * 0.28].forEach((wx) => {
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.82, 0.05), winMat);
-      glass.position.set(wx, 1.82, d * 0.5 + 0.055);
-      holder.add(glass);
-    });
-
-    // Hanging warm yellow porch bulb
+    // Hanging warm yellow porch bulb + soft additive halo sprite
     const lampCord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.36, 5), this.teakPostMat);
     lampCord.position.set(0, roofBaseY - 0.22, d * 0.5 + terraceD * 0.65);
     holder.add(lampCord);
@@ -404,6 +405,19 @@ export class KampungBuildings {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), lampMat);
     bulb.position.set(0, roofBaseY - 0.42, d * 0.5 + terraceD * 0.65);
     holder.add(bulb);
+
+    const haloMat = new THREE.SpriteMaterial({
+      map: this.lampHaloTex,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.0,
+    });
+    this.porchHaloMats.push(haloMat);
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.copy(bulb.position);
+    halo.scale.set(1.35, 1.35, 1);
+    holder.add(halo);
 
     // Primary decal (House number plate or Warung Bu Siti signboard)
     if (spec.decal) {
@@ -488,16 +502,21 @@ export class KampungBuildings {
 
     this.group.add(holder);
 
-    // Conservative world-space AABB collider
+    // Full-depth world-space AABB collider covering body, front terrace, pillars, pots & Warung counter
+    const fwdOffset = terraceD * 0.55 + (isWarung ? 0.25 : 0.08);
+    const cx = x + Math.sin(rotY) * fwdOffset;
+    const cz = z + Math.cos(rotY) * fwdOffset;
+    const fullW = w + 0.45;
+    const fullD = d + terraceD + (isWarung ? 0.85 : 0.45);
     const cosR = Math.abs(Math.cos(rotY));
     const sinR = Math.abs(Math.sin(rotY));
-    const effW = w * cosR + (d + terraceD * 0.6) * sinR;
-    const effD = w * sinR + (d + terraceD * 0.6) * cosR;
+    const effW = fullW * cosR + fullD * sinR;
+    const effD = fullW * sinR + fullD * cosR;
     this.solidBoxes.push({
-      minX: x - effW * 0.5 - 0.15,
-      maxX: x + effW * 0.5 + 0.15,
-      minZ: z - effD * 0.5 - 0.15,
-      maxZ: z + effD * 0.5 + 0.15,
+      minX: cx - effW * 0.5,
+      maxX: cx + effW * 0.5,
+      minZ: cz - effD * 0.5,
+      maxZ: cz + effD * 0.5,
     });
   }
 
@@ -568,6 +587,19 @@ export class KampungBuildings {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), lampMat);
     bulb.position.set(0, 2.52, 0.1);
     g.add(bulb);
+
+    const prHaloMat = new THREE.SpriteMaterial({
+      map: this.lampHaloTex,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.0,
+    });
+    this.porchHaloMats.push(prHaloMat);
+    const prHalo = new THREE.Sprite(prHaloMat);
+    prHalo.position.copy(bulb.position);
+    prHalo.scale.set(1.35, 1.35, 1);
+    g.add(prHalo);
 
     this.group.add(g);
     this.solidBoxes.push({ minX: x - 1.55, maxX: x + 1.55, minZ: z - 1.55, maxZ: z + 1.55 });
@@ -644,60 +676,71 @@ export class KampungBuildings {
       board.position.set(gx, gy + 2.05, gz + 0.06);
       board.rotation.y = idx === 0 ? 0.08 : 1.38;
       this.group.add(board);
+      this.poleColliders.push({ x: gx, z: gz, radius: 0.22 });
     });
 
-    // 17-Agustus Umbul-umbul colorful kampung pennants swaying near Gang Melati & Pos Ronda
+    // 17-Agustus Umbul-umbul colorful kampung pennants in collision-free roadside spots
     const umbulSpots: [number, number, number][] = [
-      [-1.8, -14.2, 0.15],
-      [2.8, -14.0, -0.1],
-      [14.2, -10.4, -0.45],
+      [-1.0, -15.6, 0.12],
+      [1.7, -16.4, -0.12],
+      [-11.8, -10.2, 0.22],
     ];
     for (const [ux, uz, rotY] of umbulSpots) {
       const uy = this.getHeight(ux, uz);
+      const pivot = new THREE.Group();
+      pivot.position.set(ux, uy, uz);
+      pivot.rotation.y = rotY;
+
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 3.8, 6), this.bambooMat);
-      pole.position.set(ux, uy + 1.9, uz);
-      pole.rotation.z = 0.08;
-      this.group.add(pole);
+      pole.position.set(0, 1.9, 0);
+      pole.rotation.z = 0.06;
+      pivot.add(pole);
 
       const flag = this.makeDecalMesh('assets/mega/decals/bendera_umbul_17an.svg', 0.62, 2.6);
-      flag.position.set(ux + 0.34, uy + 2.35, uz);
-      flag.rotation.y = rotY;
+      flag.position.set(0.32, 2.32, 0);
+      flag.rotation.y = 0;
       this.swayMeshes.push(flag);
-      this.group.add(flag);
+      pivot.add(flag);
+
+      this.group.add(pivot);
+      this.poleColliders.push({ x: ux, z: uz, radius: 0.22 });
     }
   }
 
   private buildClothesline90s(): void {
-    // 90s Clothesline using `12_jemuran_baju_90s_alpha.png` near the Jackfruit tree / Warung yard!
-    const p1 = new THREE.Vector3(6.8, this.getHeight(6.8, -9.8), -9.8);
-    const p2 = new THREE.Vector3(10.2, this.getHeight(10.2, -8.6), -8.6);
-    this.clotheslinePos.set((p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5 + 1.55, (p1.z + p2.z) * 0.5);
+    // 90s Clothesline tucked cleanly in the side drying yard between Warung Bu Siti & Pos Ronda
+    const p1 = new THREE.Vector3(11.6, this.getHeight(11.6, -14.8), -14.8);
+    const p2 = new THREE.Vector3(13.9, this.getHeight(13.9, -13.8), -13.8);
+    const midX = (p1.x + p2.x) * 0.5;
+    const midZ = (p1.z + p2.z) * 0.5;
+    const avgGroundY = (p1.y + p2.y) * 0.5;
+    this.clotheslinePos.set(midX, avgGroundY + 1.35, midZ);
 
-    [p1, p2].forEach((p) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 2.05, 6), this.bambooMat);
-      pole.position.set(p.x, p.y + 1.0, p.z);
-      pole.castShadow = true;
-      this.group.add(pole);
-    });
-
-    const lineLen = p1.distanceTo(p2);
     const tex = this.texLoader.load(assetUrl('assets/ultimate/sprites/23_jemuran_baju_90s_alpha.png'));
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
 
     const clothMat = new THREE.MeshStandardMaterial({
       map: tex,
-      alphaTest: 0.45,
+      alphaTest: 0.48,
       transparent: false,
       side: THREE.DoubleSide,
       roughness: 0.88,
     });
-    const clothPlane = new THREE.Mesh(new THREE.PlaneGeometry(lineLen * 0.96, 1.55), clothMat);
-    clothPlane.position.set(this.clotheslinePos.x, this.clotheslinePos.y - 0.22, this.clotheslinePos.z);
+    // Sprite already contains left/right bamboo poles — no duplicate 3D poles needed!
+    const clothPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.65, 1.52), clothMat);
+    clothPlane.position.set(midX, avgGroundY + 0.72, midZ);
     clothPlane.rotation.y = -Math.atan2(p2.z - p1.z, p2.x - p1.x);
     clothPlane.castShadow = true;
     this.swayMeshes.push(clothPlane);
     this.group.add(clothPlane);
+
+    this.solidBoxes.push({
+      minX: 11.45,
+      maxX: 14.05,
+      minZ: -15.0,
+      maxZ: -13.6,
+    });
   }
 
   private buildPondWarningSign(): void {
@@ -714,6 +757,7 @@ export class KampungBuildings {
     sign.position.set(sx, sy + 1.08, sz + 0.045);
     sign.rotation.y = 0.25;
     this.group.add(sign);
+    this.poleColliders.push({ x: sx, z: sz, radius: 0.22 });
   }
 
   private buildBackgroundCluster(): void {
@@ -752,7 +796,7 @@ export class KampungBuildings {
     const lampOn = THREE.MathUtils.smoothstep(dayProgress, autoOnProgress - 0.06, autoOnProgress + 0.03);
     this.warungLight.intensity = lampOn * 3.0 + Math.sin(elapsedTime * 5.2) * 0.06 * lampOn;
     for (const m of this.porchLampMats) m.emissiveIntensity = 0.08 + lampOn * 3.6;
-    for (const m of this.windowGlowMats) m.emissiveIntensity = 0.10 + lampOn * 1.85;
+    for (const h of this.porchHaloMats) h.opacity = lampOn * 0.52;
     for (const m of this.mushollaGlowMats) m.emissiveIntensity = 0.14 + lampOn * 2.55;
 
     const swayAmp = windActive ? 0.22 : 0.065;

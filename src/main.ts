@@ -210,8 +210,7 @@ function renderHud(snap: HudSnapshot): void {
   elComboDivider.classList.toggle('hidden', !showCombo);
   elCombo.textContent = `x${snap.combo}`;
 
-  const discoveredCount = Object.values(snap.allTimeSpeciesCaught).filter((n) => n > 0).length;
-  elSpecies.textContent = `${discoveredCount}/${SPECIES_LIST.length}`;
+  elSpecies.textContent = String(snap.totalCaught);
 
   elTimePhase.textContent = snap.phaseLabel;
   elClock.textContent = snap.clockText;

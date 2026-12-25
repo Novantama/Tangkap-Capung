@@ -125,6 +125,35 @@ export function projectOntoWoodenBridge(x: number, z: number, baseDeckY = 0.24):
 }
 
 /**
+ * Clamps a player's lateral offset inside the wooden bridge handrails while
+ * crossing the span (`0.04 < t < 0.96`).
+ */
+export function clampLateralOnWoodenBridge(
+  x: number,
+  z: number,
+  margin = 0.26,
+): { x: number; z: number; clamped: boolean } {
+  const rx = x - bStartX;
+  const rz = z - bStartZ;
+  const along = rx * bDirX + rz * bDirZ;
+  const lateral = rx * bPerpX + rz * bPerpZ;
+  const t = along / bLen;
+  const halfW = bridgeSpec.widthMeters * 0.5;
+  if (t > 0.04 && t < 0.96 && Math.abs(lateral) <= halfW + 0.25) {
+    const maxLat = Math.max(0.15, halfW - margin);
+    const clampedLat = THREE.MathUtils.clamp(lateral, -maxLat, maxLat);
+    if (Math.abs(clampedLat - lateral) > 1e-4) {
+      return {
+        x: bStartX + bDirX * along + bPerpX * clampedLat,
+        z: bStartZ + bDirZ * along + bPerpZ * clampedLat,
+        clamped: true,
+      };
+    }
+  }
+  return { x, z, clamped: false };
+}
+
+/**
  * Builds the 26-plank arched wooden empang bridge from `bridge-plank-spec.json`
  * with real weathered plank PBR maps (albedo, normal, roughness), teak support posts
  * anchored into the pond bed, stringer beams, and left/right handrails.

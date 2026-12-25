@@ -6,7 +6,7 @@ import type { AudioManager } from './AudioManager';
 import { DragonflyManager } from './DragonflyManager';
 import { Environment } from './Environment';
 import { GrassSystem } from './GrassSystem';
-import { signedDistToOrganicPond } from './OrganicPondSpec';
+import { clampLateralOnWoodenBridge, signedDistToOrganicPond } from './OrganicPondSpec';
 import type { Player } from './Player';
 import type { QualityProfile } from './PostProcessingPipeline';
 import { SkyDome } from './SkyDome';
@@ -86,7 +86,12 @@ export class WorldController {
     this.sky = new SkyDome();
     this.env = new Environment(supportsHalfFloat && !forceLowMode);
     this.env.water.setPlanarEnabled(profile.usePlanarWater && supportsHalfFloat && !forceLowMode);
-    this.grass = new GrassSystem(this.env.reedCenters, profile.grassCount);
+    this.grass = new GrassSystem(
+      this.env.reedCenters,
+      profile.grassCount,
+      this.env.solidBoxes,
+      this.env.propColliders,
+    );
     this.dragonflies = new DragonflyManager(this.env);
     this.vfx = new VfxSystem();
 
@@ -355,7 +360,29 @@ export class WorldController {
       p.z = TREE_POS.z + (p.z - TREE_POS.z) * push;
     }
 
-    // 4. Organic asymmetric lotus pond collision (except when walking across the 26-plank wooden bridge!)
+    // 3b. Circular colliders for stumps, buckets, poles, BMX, banana clumps & river stones
+    for (const c of this.env.propColliders) {
+      const dx = p.x - c.x;
+      const dz = p.z - c.z;
+      const d = Math.hypot(dx, dz);
+      const minD = c.radius + 0.32;
+      if (d < minD) {
+        if (d > 0.001) {
+          p.x = c.x + (dx / d) * minD;
+          p.z = c.z + (dz / d) * minD;
+        } else {
+          p.x = c.x + minD;
+        }
+      }
+    }
+
+    // 4. Wooden bridge lateral handrail clamp + organic asymmetric lotus pond collision
+    if (this.env.isOverPier(prevX, prevZ) || this.env.isOverPier(p.x, p.z)) {
+      const clamped = clampLateralOnWoodenBridge(p.x, p.z, 0.26);
+      p.x = clamped.x;
+      p.z = clamped.z;
+    }
+
     const onPier = this.env.isOverPier(p.x, p.z);
     if (!onPier) {
       const sd = signedDistToOrganicPond(p.x, p.z);

@@ -88,6 +88,108 @@ const FILES = [
     'game-feel/SKILL.md',
     'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/disciplines/game-feel/SKILL.md',
   ],
+  // majidmanzarpour/threejs-game-skills (director, gameplay, qa-release)
+  [
+    'threejs-game-director/SKILL.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-game-director/SKILL.md',
+  ],
+  [
+    'threejs-game-director/references/asset-recovery.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-game-director/references/asset-recovery.md',
+  ],
+  [
+    'threejs-game-director/references/evidence-manifest.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-game-director/references/evidence-manifest.md',
+  ],
+  [
+    'threejs-game-director/references/workflow-evaluations.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-game-director/references/workflow-evaluations.md',
+  ],
+  [
+    'threejs-game-director/scripts/check_evidence.py',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-game-director/scripts/check_evidence.py',
+  ],
+  [
+    'threejs-gameplay-systems/SKILL.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-gameplay-systems/SKILL.md',
+  ],
+  [
+    'threejs-gameplay-systems/references/game-feel.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-gameplay-systems/references/game-feel.md',
+  ],
+  [
+    'threejs-gameplay-systems/references/genre-design.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-gameplay-systems/references/genre-design.md',
+  ],
+  [
+    'threejs-gameplay-systems/references/physics-engine-selection.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-gameplay-systems/references/physics-engine-selection.md',
+  ],
+  [
+    'threejs-qa-release/SKILL.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-qa-release/SKILL.md',
+  ],
+  [
+    'threejs-qa-release/references/playtest-bot.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-qa-release/references/playtest-bot.md',
+  ],
+  [
+    'threejs-qa-release/references/release-checks.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-qa-release/references/release-checks.md',
+  ],
+  [
+    'threejs-qa-release/references/visual-test-harness.md',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-qa-release/references/visual-test-harness.md',
+  ],
+  [
+    'threejs-qa-release/scripts/inspect-threejs-canvas.mjs',
+    'https://raw.githubusercontent.com/majidmanzarpour/threejs-game-skills/main/skills/threejs-qa-release/scripts/inspect-threejs-canvas.mjs',
+  ],
+  // gamedev-skills/awesome-gamedev-agent-skills (game-loop, web-game-playtest, level-design)
+  [
+    'game-loop/SKILL.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/workflows/game-loop/SKILL.md',
+  ],
+  [
+    'game-loop/references/checkpoints.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/workflows/game-loop/references/checkpoints.md',
+  ],
+  [
+    'game-loop/references/direction.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/workflows/game-loop/references/direction.md',
+  ],
+  [
+    'game-loop/references/playtesting.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/workflows/game-loop/references/playtesting.md',
+  ],
+  [
+    'game-loop/references/ultra.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/workflows/game-loop/references/ultra.md',
+  ],
+  [
+    'game-loop/scripts/game_loop.py',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/workflows/game-loop/scripts/game_loop.py',
+  ],
+  [
+    'web-game-playtest/SKILL.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/web-engines/web-game-playtest/SKILL.md',
+  ],
+  [
+    'web-game-playtest/references/browser-plans.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/web-engines/web-game-playtest/references/browser-plans.md',
+  ],
+  [
+    'web-game-playtest/scripts/playtest.mjs',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/web-engines/web-game-playtest/scripts/playtest.mjs',
+  ],
+  [
+    'level-design/SKILL.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/disciplines/level-design/SKILL.md',
+  ],
+  [
+    'level-design/references/pacing-and-flow.md',
+    'https://raw.githubusercontent.com/gamedev-skills/awesome-gamedev-agent-skills/main/skills/disciplines/level-design/references/pacing-and-flow.md',
+  ],
 ];
 
 async function run() {
@@ -99,7 +201,7 @@ async function run() {
         const res = await fetch(url, { headers: { 'User-Agent': 'TangkapCapung-Setup' } });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const text = await res.text();
-        if (text.length < 100) throw new Error(`Too short (${text.length} B)`);
+        if (text.length < 25) throw new Error(`Too short (${text.length} B)`);
         const dest = path.join(SKILLS_DIR, rel);
         await fs.mkdir(path.dirname(dest), { recursive: true });
         await fs.writeFile(dest, text, 'utf8');

@@ -7,6 +7,7 @@ import { PostProcessingPipeline, QUALITY_PROFILES } from './PostProcessingPipeli
 import type { GameSettings, SaveDataV1 } from './SaveStore';
 import { SessionController, type CatchFeedbackDeps } from './SessionController';
 import {
+  DAY_DURATION_SECONDS,
   MAX_SAP_CHARGES,
   type GraphicsQuality,
   type HudSnapshot,
@@ -279,6 +280,29 @@ export class GameEngine {
         this.session.simulateCatch(speciesId, isPerfect, this.getCatchDeps(), this.cameraCtrl.cameraYaw);
         this.emitHud();
       },
+      setDayProgress: (p: number) => {
+        this.session.dayTimer = THREE.MathUtils.clamp(p, 0, 0.995) * DAY_DURATION_SECONDS;
+        this.emitHud();
+      },
+      tryMovePlayer: (x: number, z: number) => {
+        const px = this.player.position.x;
+        const pz = this.player.position.z;
+        this.player.position.set(x, this.player.position.y, z);
+        this.world.constrainPlayer(this.player, px, pz);
+        this.renderFrame(0.016);
+        return {
+          x: +this.player.position.x.toFixed(3),
+          y: +this.player.position.y.toFixed(3),
+          z: +this.player.position.z.toFixed(3),
+        };
+      },
+      getAuditMetrics: () => ({
+        fps: this.currentFps,
+        drawCalls: this.lastSceneCalls,
+        triangles: this.lastSceneTris,
+        solidBoxes: this.world.env.solidBoxes.length,
+        propColliders: this.world.env.propColliders.length,
+      }),
     };
   }
 

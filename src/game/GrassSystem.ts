@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { getPathClearance, getTerrainHeight } from './Environment';
+import { getPathClearance, getTerrainHeight, type BushCollider } from './Environment';
+import type { SolidBox } from './KampungBuildings';
 import { loadCutoutBotanicalTexture } from './NanoBananaTextures';
 import { ORGANIC_POND_POINTS, signedDistToOrganicPond } from './OrganicPondSpec';
 import { TREE_POS } from './types';
@@ -73,7 +74,12 @@ export class GrassSystem {
     uDayProgress: { value: number };
   };
 
-  constructor(reedCenters: THREE.Vector2[], initialCount = 3000) {
+  constructor(
+    reedCenters: THREE.Vector2[],
+    initialCount = 3000,
+    solidBoxes: SolidBox[] = [],
+    propColliders: BushCollider[] = [],
+  ) {
     const tuftGeo = buildCrossedTuftGeometry(0.68, 0.50);
     const grassTex = loadCutoutBotanicalTexture(assetUrl('assets/grass-tuft-nb.png'), 24, 2.2);
 
@@ -243,6 +249,21 @@ export class GrassSystem {
         const z = cl.z + Math.sin(a) * r;
         if (getPathClearance(x, z) > 0.38) continue;
         if (signedDistToOrganicPond(x, z) < 0.42) continue;
+        let blocked = false;
+        for (const b of solidBoxes) {
+          if (x > b.minX - 0.35 && x < b.maxX + 0.35 && z > b.minZ - 0.35 && z < b.maxZ + 0.35) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+        for (const c of propColliders) {
+          if (Math.hypot(x - c.x, z - c.z) < c.radius * 0.85) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
 
         const y = getTerrainHeight(x, z);
         dummy.position.set(x, y - 0.05, z);
